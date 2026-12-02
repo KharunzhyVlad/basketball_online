@@ -70,6 +70,9 @@ private:
     QProgressBar* shotMeter;
     QGraphicsProxyWidget* shotMeterProxy;
 
+    QProgressBar* shotMeter2;
+    QGraphicsProxyWidget* shotMeterProxy2;
+
     QTimer* gameLoopTimer;
     QTimer* matchTimer;
     QTimer* countdownTimer;
@@ -94,7 +97,7 @@ private:
     IShotCalculator* shotCalculator;
 
     std::map<int, bool> keys;
-    int gameMode;
+    int gameMode = 1;
     int blueScore = 0;
     int redScore = 0;
     int remainingTime = 120;
@@ -105,6 +108,8 @@ private:
     int ballPossession = 0;
     bool isShooting = false;
     double shotMeterValue = 0.0;
+    bool isShooting2 = false;
+    double shotMeterValue2 = 0.0;
     bool isDeadBall = false;
 
     bool isBallInAir = false;
@@ -122,18 +127,20 @@ private:
 
     int activePlayerIndex = 0;
     int activeBotIndex = 0;
+    int p1StunTimer = 0;
     std::vector<QPointF> blueBasePositions;
     std::vector<QPointF> redBasePositions;
     std::vector<int> botStunTimers;
-
     std::vector<int> botSprintTimers;
 
     QWidget* mobileOverlay;
 
+    void applyCharacterStats(const QString& name, double& acc, double& spd, double& ath, Superpower& sp);
     void movePlayer(QGraphicsEllipseItem* item, double dx, double dy);
     void moveEntity(QGraphicsEllipseItem* item, double tx, double ty, double speed);
     void updateAIMovement();
     void releaseShooting();
+    void releaseShootingP2();
     void botShoot();
     void passBall(double sx, double sy, double tx, double ty, int team, int targetIdx);
     void scoreGoal(int team, int pts);

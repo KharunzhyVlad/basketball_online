@@ -3,9 +3,8 @@
 
 #include <string>
 #include <vector>
-#include <cmath>
-#include <cstdlib>
-#include <QDebug>
+#include <QString>
+#include "BasketCoreExport.h"
 
 class IObserver {
 public:
@@ -29,7 +28,7 @@ enum class Superpower {
     INVISIBILITY_AND_STRIKE
 };
 
-class PlayerModel {
+class BASKETCORE_EXPORT PlayerModel {
 private:
     std::string name;
     double shotAccuracy;
@@ -39,43 +38,18 @@ private:
     bool superpowerActive;
 
 public:
-    PlayerModel(const std::string& n, double acc, double spd, double stam, Superpower sp)
-        : name(n), shotAccuracy(acc), speed(spd), stamina(stam), superpower(sp), superpowerActive(false) {}
+    PlayerModel(const std::string& n, double acc, double spd, double stam, Superpower sp);
 
-    std::string getName() const { return name; }
+    std::string getName() const;
+    double getShotAccuracy() const;
+    double getSpeed() const;
+    double getStamina() const;
+    Superpower getSuperpower() const;
+    bool isSuperpowerActive() const;
 
-    double getShotAccuracy() const {
-        if (superpowerActive && superpower == Superpower::PERFECT_ACCURACY) return 1.0;
-        return shotAccuracy;
-    }
-
-    double getSpeed() const {
-        if (superpowerActive && superpower == Superpower::SPEED_BOOST) return speed * 1.5;
-        return speed;
-    }
-
-    double getStamina() const { return stamina; }
-    Superpower getSuperpower() const { return superpower; }
-    bool isSuperpowerActive() const { return superpowerActive; }
-
-    bool activateSuperpower() {
-        if (stamina >= 50.0 && !superpowerActive && superpower != Superpower::NONE) {
-            superpowerActive = true;
-            stamina -= 50.0;
-            return true;
-        }
-        return false;
-    }
-
-    void deactivateSuperpower() {
-        superpowerActive = false;
-    }
-
-    void updateStamina(double delta) {
-        stamina += delta;
-        if (stamina > 100.0) stamina = 100.0;
-        if (stamina < 0.0) stamina = 0.0;
-    }
+    bool activateSuperpower();
+    void deactivateSuperpower();
+    void updateStamina(double delta);
 };
 
 class IRandomGenerator {
@@ -84,19 +58,17 @@ public:
     virtual double generate() = 0;
 };
 
-class RealRandomGenerator : public IRandomGenerator {
+class BASKETCORE_EXPORT RealRandomGenerator : public IRandomGenerator {
 public:
-    double generate() override {
-        return static_cast<double>(std::rand()) / RAND_MAX;
-    }
+    double generate() override;
 };
 
-class MockRNG : public IRandomGenerator {
+class BASKETCORE_EXPORT MockRNG : public IRandomGenerator {
 private:
     double fixedValue;
 public:
-    MockRNG(double val) : fixedValue(val) {}
-    double generate() override { return fixedValue; }
+    explicit MockRNG(double val);
+    double generate() override;
 };
 
 class IShotCalculator {
@@ -106,120 +78,38 @@ public:
     virtual bool isShotSuccessful(PlayerModel* player, double meterValue, IRandomGenerator* rng) = 0;
 };
 
-class ShotCalculator : public IShotCalculator {
+class BASKETCORE_EXPORT ShotCalculator : public IShotCalculator {
 public:
-    int calculatePoints(double pX, double pY, double hX, double hY) override {
-        double dist = std::sqrt(std::pow(pX - hX, 2) + std::pow(pY - hY, 2));
-        return (dist > 213.0) ? 3 : 2;
-    }
-
-    bool isShotSuccessful(PlayerModel* player, double meterValue, IRandomGenerator* rng) override {
-        if (player->isSuperpowerActive() && player->getSuperpower() == Superpower::PERFECT_ACCURACY) {
-            return true;
-        }
-        double baseChance = player->getShotAccuracy();
-        double timingModifier = 1.0 - std::abs(meterValue - 0.7);
-        return (rng->generate() < (baseChance * timingModifier));
-    }
+    int calculatePoints(double pX, double pY, double hX, double hY) override;
+    bool isShotSuccessful(PlayerModel* player, double meterValue, IRandomGenerator* rng) override;
 };
 
-class LoggingShotDecorator : public IShotCalculator {
+class BASKETCORE_EXPORT LoggingShotDecorator : public IShotCalculator {
 private:
     IShotCalculator* wrappedCalculator;
 public:
-    LoggingShotDecorator(IShotCalculator* calc) : wrappedCalculator(calc) {}
-    ~LoggingShotDecorator() { delete wrappedCalculator; }
+    explicit LoggingShotDecorator(IShotCalculator* calc);
+    ~LoggingShotDecorator() override;
 
-    int calculatePoints(double pX, double pY, double hX, double hY) override {
-        int pts = wrappedCalculator->calculatePoints(pX, pY, hX, hY);
-        qDebug() << "[DECORATOR LOG] Расчет очков за попадание. Результат:" << pts;
-        return pts;
-    }
-
-    bool isShotSuccessful(PlayerModel* player, double meterValue, IRandomGenerator* rng) override {
-        bool result = wrappedCalculator->isShotSuccessful(player, meterValue, rng);
-        qDebug() << "[DECORATOR LOG] Проверка броска для:" << player->getName().c_str()
-                 << "Результат:" << (result ? "УСПЕХ" : "ПРОМАХ");
-        return result;
-    }
+    int calculatePoints(double pX, double pY, double hX, double hY) override;
+    bool isShotSuccessful(PlayerModel* player, double meterValue, IRandomGenerator* rng) override;
 };
 
-class ShotCalculatorFactory {
+class BASKETCORE_EXPORT ShotCalculatorFactory {
 public:
-    static IShotCalculator* createCalculator() {
-        return new LoggingShotDecorator(new ShotCalculator());
-    }
+    static IShotCalculator* createCalculator();
 };
 
-class CoreUnitTester {
+class BASKETCORE_EXPORT EnvConfig {
 public:
-    static bool runTests() {
-        qDebug() << "========================================";
-        qDebug() << "STATUS: STARTING CORELOGIC UNIT TESTS...";
-        qDebug() << "========================================";
-
-        PlayerModel p1("TestPlayer", 0.8, 5.0, 100.0, Superpower::SPEED_BOOST);
-
-        if (p1.getName() != "TestPlayer") {
-            qDebug() << "[FAIL] Тест имени игрока провален! Ожидалось: TestPlayer";
-            return false;
-        }
-        qDebug() << "[PASS] Имя сущности инициализировано верно.";
-
-        if (p1.getShotAccuracy() != 0.8) {
-            qDebug() << "[FAIL] Базовая точность не совпадает.";
-            return false;
-        }
-        qDebug() << "[PASS] Точность модели соответствует базовой.";
-
-        if (!p1.activateSuperpower()) {
-            qDebug() << "[FAIL] Не удалось активировать суперспособность при 100% стамины.";
-            return false;
-        }
-        if (p1.getStamina() != 50.0) {
-            qDebug() << "[FAIL] Расход стамины рассчитан неверно. Ожидалось: 50.0";
-            return false;
-        }
-        if (p1.getSpeed() != 7.5) {
-            qDebug() << "[FAIL] Множитель скорости SPEED_BOOST не применился.";
-            return false;
-        }
-        qDebug() << "[PASS] Изменение характеристик при суперспособности работает.";
-
-        p1.deactivateSuperpower();
-        if (p1.getSpeed() != 5.0) {
-            qDebug() << "[FAIL] Скорость не вернулась к исходной после деактивации.";
-            return false;
-        }
-        qDebug() << "[PASS] Деактивация суперспособности восстанавливает параметры.";
-
-        IShotCalculator* testCalc = ShotCalculatorFactory::createCalculator();
-        if (testCalc->calculatePoints(0, 0, 0, 0) != 2) {
-            qDebug() << "[FAIL] Ошибка расчета 2-очковой дистанции.";
-            delete testCalc;
-            return false;
-        }
-        if (testCalc->calculatePoints(0, 0, 220, 0) != 3) {
-            qDebug() << "[FAIL] Ошибка расчета 3-очковой дистанции.";
-            delete testCalc;
-            return false;
-        }
-        qDebug() << "[PASS] Расчет зон попадания (2/3 очка) выполнен без ошибок.";
-
-        MockRNG mockHit(0.01);
-        if (!testCalc->isShotSuccessful(&p1, 0.7, &mockHit)) {
-            qDebug() << "[FAIL] Расчет броска с идеальным таймингом и MockRNG дал ложный промах.";
-            delete testCalc;
-            return false;
-        }
-        qDebug() << "[PASS] Изолированное тестирование логики броска с MockRNG успешно.";
-
-        delete testCalc;
-        qDebug() << "========================================";
-        qDebug() << "STATUS: ALL UNIT TESTS PASSED -> TRUE";
-        qDebug() << "========================================";
-        return true;
-    }
+    static QString getHostIp();
+    static quint16 getHostPort();
+    static QString getDefaultPlayerName();
 };
 
-#endif
+class BASKETCORE_EXPORT CoreUnitTester {
+public:
+    static bool runTests();
+};
+
+#endif // CORELOGIC_H

@@ -8,6 +8,10 @@
 #include <algorithm>
 #include <cmath>
 
+#ifndef M_PI
+#define M_PI 3.14159265358979323846
+#endif
+
 GameSceneWidget::GameSceneWidget(QWidget *parent) : QWidget(parent),
     p1Model(nullptr), p2Model(nullptr), rng(new RealRandomGenerator()), mobileOverlay(nullptr)
 {
@@ -97,12 +101,25 @@ GameSceneWidget::GameSceneWidget(QWidget *parent) : QWidget(parent),
     shotMeter->setRange(0, 100);
     shotMeter->setValue(0);
     shotMeter->setTextVisible(false);
+    shotMeter->setFocusPolicy(Qt::NoFocus);
     shotMeter->setStyleSheet("QProgressBar { border: 2px solid white; background: rgba(0,0,0,100); height: 15px; border-radius: 4px; } QProgressBar::chunk { background-color: #00e676; }");
     shotMeter->resize(200, 20);
 
     shotMeterProxy = scene->addWidget(shotMeter);
     shotMeterProxy->setZValue(100);
     shotMeterProxy->hide();
+
+    shotMeter2 = new QProgressBar();
+    shotMeter2->setRange(0, 100);
+    shotMeter2->setValue(0);
+    shotMeter2->setTextVisible(false);
+    shotMeter2->setFocusPolicy(Qt::NoFocus);
+    shotMeter2->setStyleSheet("QProgressBar { border: 2px solid white; background: rgba(0,0,0,100); height: 15px; border-radius: 4px; } QProgressBar::chunk { background-color: #00e5ff; }");
+    shotMeter2->resize(200, 20);
+
+    shotMeterProxy2 = scene->addWidget(shotMeter2);
+    shotMeterProxy2->setZValue(100);
+    shotMeterProxy2->hide();
 
     fansAudio = new QMediaPlayer(this);
     fansOut = new QAudioOutput(this);
@@ -245,6 +262,32 @@ void GameSceneWidget::mousePressEvent(QMouseEvent *event) {
     QWidget::mousePressEvent(event);
 }
 
+void GameSceneWidget::applyCharacterStats(const QString& name, double& acc, double& spd, double& ath, Superpower& sp) {
+    if (name.contains("Джордан")) {
+        acc = 0.85; spd = 5.0; ath = 1.0; sp = Superpower::SPEED_BOOST;
+    } else if (name.contains("Леброн")) {
+        acc = 0.70; spd = 5.2; ath = 1.6; sp = Superpower::SPEED_BOOST;
+    } else if (name.contains("Карри")) {
+        acc = 0.95; spd = 5.0; ath = 0.7; sp = Superpower::PERFECT_ACCURACY;
+    } else if (name.contains("Коби")) {
+        acc = 0.88; spd = 5.1; ath = 1.2; sp = Superpower::PERFECT_ACCURACY;
+    } else if (name.contains("Шакилл")) {
+        acc = 0.65; spd = 4.5; ath = 2.0; sp = Superpower::STUN_OPPONENTS;
+    } else if (name.contains("Владислав")) {
+        acc = 0.80; spd = 5.5; ath = 1.1; sp = Superpower::SPEED_BOOST;
+    } else if (name.contains("Зубович")) {
+        acc = 0.75; spd = 4.8; ath = 1.5; sp = Superpower::STUN_OPPONENTS;
+    } else if (name.contains("Скрипко")) {
+        acc = 0.78; spd = 4.9; ath = 1.3; sp = Superpower::SPEED_BOOST;
+    } else if (name.contains("Ставер")) {
+        acc = 0.82; spd = 4.7; ath = 0.9; sp = Superpower::PERFECT_ACCURACY;
+    } else if (name == "Антон Владимирович") {
+        acc = 0.80; spd = 6.0; ath = 1.3; sp = Superpower::INVISIBILITY_AND_STRIKE;
+    } else if (name == "Максим Александрович") {
+        acc = 0.86; spd = 5.3; ath = 1.4; sp = Superpower::STUN_OPPONENTS;
+    }
+}
+
 void GameSceneWidget::setupGame(int mode, const QString& p1Name, const QString& p2Name) {
     gameMode = mode;
     blueScore = 0;
@@ -255,50 +298,43 @@ void GameSceneWidget::setupGame(int mode, const QString& p1Name, const QString& 
     ballY = 360;
     ballPossession = 1;
     isShooting = false;
+    isShooting2 = false;
+    shotMeterProxy->hide();
+    shotMeterProxy2->hide();
     isDeadBall = true;
     isBallInAir = false;
     activePlayerIndex = 0;
     activeBotIndex = 0;
+    p1StunTimer = 0;
+    keys.clear();
 
     notifyScore(blueScore, redScore);
     timeLabel->setText("02:00");
-    stateLabel->setText(QString("ВЫБРАН: %1. ПРИГОТОВИТЬСЯ!").arg(p1Name.toUpper()));
+    if (gameMode == 2) {
+        stateLabel->setText(QString("%1 vs %2. ПРИГОТОВИТЬСЯ!").arg(p1Name.toUpper(), p2Name.toUpper()));
+    } else {
+        stateLabel->setText(QString("ВЫБРАН: %1. ПРИГОТОВИТЬСЯ!").arg(p1Name.toUpper()));
+    }
 
-    // Повышенная базовая скорость игрока (проще обойти бота)
     double p1Accuracy = 0.75;
     double p1Speed = 4.8;
     p1Athleticism = 1.0;
+    Superpower sp1 = Superpower::SPEED_BOOST;
+    applyCharacterStats(p1Name, p1Accuracy, p1Speed, p1Athleticism, sp1);
 
-    if (p1Name.contains("Карри") || p1Name.contains("Curry")) {
-        p1Accuracy = 0.95; p1Speed = 5.0; p1Athleticism = 0.7;
-    } else if (p1Name.contains("Леброн") || p1Name.contains("LeBron")) {
-        p1Accuracy = 0.70; p1Speed = 5.2; p1Athleticism = 1.6;
-    } else if (p1Name.contains("Коби") || p1Name.contains("Kobe")) {
-        p1Accuracy = 0.88; p1Speed = 5.1; p1Athleticism = 1.2;
-    } else if (p1Name == "Антон Владимирович") {
-        p1Accuracy = 0.80; p1Speed = 6.0; p1Athleticism = 1.3;
-    }
-
-    // Базовая скорость ботов немного ниже, чтобы обойти их было возможно
-    double p2Accuracy = 0.65;
-    double p2Speed = 4.2;
-    p2Athleticism = 0.8;
-
-    if (p2Name.contains("Карри") || p2Name.contains("Curry")) {
-        p2Accuracy = 0.95; p2Speed = 4.8; p2Athleticism = 0.7;
-    } else if (p2Name.contains("Леброн") || p2Name.contains("LeBron")) {
-        p2Accuracy = 0.70; p2Speed = 5.0; p2Athleticism = 1.6;
+    double p2Accuracy = (gameMode == 2) ? 0.75 : 0.65;
+    double p2Speed = (gameMode == 2) ? 4.8 : 4.2;
+    p2Athleticism = (gameMode == 2) ? 1.0 : 0.8;
+    Superpower sp2 = (gameMode == 2) ? Superpower::SPEED_BOOST : Superpower::NONE;
+    if (gameMode == 2) {
+        applyCharacterStats(p2Name, p2Accuracy, p2Speed, p2Athleticism, sp2);
     }
 
     delete p1Model;
     delete p2Model;
 
-    Superpower sp1 = Superpower::SPEED_BOOST;
-    if (p1Name == "Антон Владимирович") sp1 = Superpower::INVISIBILITY_AND_STRIKE;
-    else if (p1Name.contains("Карри") || p1Name.contains("Коби")) sp1 = Superpower::PERFECT_ACCURACY;
-
     p1Model = new PlayerModel(p1Name.toStdString(), p1Accuracy, p1Speed, 100.0, sp1);
-    p2Model = new PlayerModel(p2Name.toStdString(), p2Accuracy, p2Speed, 100.0, Superpower::NONE);
+    p2Model = new PlayerModel(p2Name.toStdString(), p2Accuracy, p2Speed, 100.0, sp2);
 
     for (auto p : myTeam) { scene->removeItem(p); delete p; }
     for (auto p : botTeam) { scene->removeItem(p); delete p; }
@@ -307,7 +343,7 @@ void GameSceneWidget::setupGame(int mode, const QString& p1Name, const QString& 
 
     int count = (gameMode == 3) ? 5 : 1;
     botStunTimers.assign(count, 0);
-    botSprintTimers.assign(count, 0); // Инициализация таймеров рывка для ботов
+    botSprintTimers.assign(count, 0);
 
     for (int i = 0; i < count; ++i) {
         auto p1 = scene->addEllipse(0, 0, 30, 30, QPen(Qt::black), QBrush(Qt::blue));
@@ -336,12 +372,19 @@ void GameSceneWidget::releaseControl() {
     gameLoopTimer->stop();
     matchTimer->stop();
     countdownTimer->stop();
+    isShooting = false;
+    isShooting2 = false;
+    shotMeterProxy->hide();
+    shotMeterProxy2->hide();
     keys.clear();
     fansAudio->stop();
 }
 
 void GameSceneWidget::keyPressEvent(QKeyEvent *event) {
-    if (event->isAutoRepeat()) return;
+    if (event->isAutoRepeat()) {
+        event->accept();
+        return;
+    }
     int key = event->key();
     QString text = event->text().toLower();
 
@@ -352,11 +395,20 @@ void GameSceneWidget::keyPressEvent(QKeyEvent *event) {
     else if (key == Qt::Key_Q || key == 1049 || key == 0x0419 || text == "й" || text == "q") keys[Qt::Key_Q] = true;
     else if (key == Qt::Key_E || key == 1059 || key == 0x0423 || text == "у" || text == "e") keys[Qt::Key_E] = true;
     else if (key == Qt::Key_F || key == 1040 || key == 0x0410 || text == "а" || text == "f") keys[Qt::Key_F] = true;
+    else if (key == Qt::Key_K || key == 1051 || key == 0x041B || text == "л" || text == "k") keys[Qt::Key_K] = true;
+    else if (key == Qt::Key_L || key == 1044 || key == 0x0414 || text == "д" || text == "l") keys[Qt::Key_L] = true;
+    else if (key == Qt::Key_M || key == 1068 || key == 0x042C || text == "ь" || text == "m") keys[Qt::Key_M] = true;
+    else if (key == Qt::Key_Return || key == Qt::Key_Enter) keys[Qt::Key_Return] = true;
     else keys[key] = true;
+
+    event->accept();
 }
 
 void GameSceneWidget::keyReleaseEvent(QKeyEvent *event) {
-    if (event->isAutoRepeat()) return;
+    if (event->isAutoRepeat()) {
+        event->accept();
+        return;
+    }
     int key = event->key();
     QString text = event->text().toLower();
 
@@ -367,7 +419,13 @@ void GameSceneWidget::keyReleaseEvent(QKeyEvent *event) {
     else if (key == Qt::Key_Q || key == 1049 || key == 0x0419 || text == "й" || text == "q") keys[Qt::Key_Q] = false;
     else if (key == Qt::Key_E || key == 1059 || key == 0x0423 || text == "у" || text == "e") keys[Qt::Key_E] = false;
     else if (key == Qt::Key_F || key == 1040 || key == 0x0410 || text == "а" || text == "f") keys[Qt::Key_F] = false;
+    else if (key == Qt::Key_K || key == 1051 || key == 0x041B || text == "л" || text == "k") keys[Qt::Key_K] = false;
+    else if (key == Qt::Key_L || key == 1044 || key == 0x0414 || text == "д" || text == "l") keys[Qt::Key_L] = false;
+    else if (key == Qt::Key_M || key == 1068 || key == 0x042C || text == "ь" || text == "m") keys[Qt::Key_M] = false;
+    else if (key == Qt::Key_Return || key == Qt::Key_Enter) keys[Qt::Key_Return] = false;
     else keys[key] = false;
+
+    event->accept();
 }
 
 void GameSceneWidget::addObserver(IObserver* observer) {
@@ -408,17 +466,24 @@ void GameSceneWidget::updateMatchTimer() {
 
     if (remainingTime <= 0) {
         releaseControl();
-        if (blueScore > redScore) stateLabel->setText("ВРЕМЯ ВЫШЛО: ВЫ ПОБЕДИЛИ!");
-        else if (redScore > blueScore) stateLabel->setText("ВРЕМЯ ВЫШЛО: ПОБЕДА БОТОВ!");
-        else stateLabel->setText("ВРЕМЯ ВЫШЛО: НИЧЬЯ!");
+        if (blueScore > redScore) {
+            stateLabel->setText(gameMode == 2 ? "ВРЕМЯ ВЫШЛО: ПОБЕДА ИГРОКА 1!" : "ВРЕМЯ ВЫШЛО: ВЫ ПОБЕДИЛИ!");
+        } else if (redScore > blueScore) {
+            stateLabel->setText(gameMode == 2 ? "ВРЕМЯ ВЫШЛО: ПОБЕДА ИГРОКА 2!" : "ВРЕМЯ ВЫШЛО: ПОБЕДА БОТОВ!");
+        } else {
+            stateLabel->setText("ВРЕМЯ ВЫШЛО: НИЧЬЯ!");
+        }
     }
 }
 
 void GameSceneWidget::checkWinCondition() {
     if (blueScore >= 30 || redScore >= 30) {
         releaseControl();
-        if (blueScore >= 30) stateLabel->setText("МАТЧ ОКОНЧЕН: ВЫ ПОБЕДИЛИ!");
-        else stateLabel->setText("МАТЧ ОКОНЧЕН: ПОБЕДА БОТОВ!");
+        if (blueScore >= 30) {
+            stateLabel->setText(gameMode == 2 ? "МАТЧ ОКОНЧЕН: ПОБЕДА ИГРОКА 1!" : "МАТЧ ОКОНЧЕН: ВЫ ПОБЕДИЛИ!");
+        } else {
+            stateLabel->setText(gameMode == 2 ? "МАТЧ ОКОНЧЕН: ПОБЕДА ИГРОКА 2!" : "МАТЧ ОКОНЧЕН: ПОБЕДА БОТОВ!");
+        }
     }
 }
 
@@ -431,12 +496,16 @@ void GameSceneWidget::showStatusMessage(const QString& msg) {
 
 void GameSceneWidget::scoreGoal(int team, int pts) {
     isDeadBall = true;
+    isShooting = false;
+    isShooting2 = false;
+    shotMeterProxy->hide();
+    shotMeterProxy2->hide();
     foulAudio->play();
     if (team == 1) {
-        stateLabel->setText(QString("ВЫ ЗАБИЛИ! +%1 ОЧКА").arg(pts));
+        stateLabel->setText(gameMode == 2 ? QString("ИГРОК 1 ЗАБИЛ! +%1 ОЧКА").arg(pts) : QString("ВЫ ЗАБИЛИ! +%1 ОЧКА").arg(pts));
         QTimer::singleShot(1500, this, [this]() { resetPositions(2); });
     } else {
-        stateLabel->setText(QString("БОТ ЗАБИЛ! +%1 ОЧКА").arg(pts));
+        stateLabel->setText(gameMode == 2 ? QString("ИГРОК 2 ЗАБИЛ! +%1 ОЧКА").arg(pts) : QString("БОТ ЗАБИЛ! +%1 ОЧКА").arg(pts));
         QTimer::singleShot(1500, this, [this]() { resetPositions(1); });
     }
     checkWinCondition();
@@ -445,6 +514,8 @@ void GameSceneWidget::scoreGoal(int team, int pts) {
 void GameSceneWidget::resetPositions(int newPossession) {
     if (remainingTime <= 0 || blueScore >= 30 || redScore >= 30) return;
     ballPossession = newPossession;
+    p1StunTimer = 0;
+    for (size_t i = 0; i < botStunTimers.size(); ++i) botStunTimers[i] = 0;
     for (size_t i = 0; i < myTeam.size(); ++i) {
         myTeam[i]->setPos(blueBasePositions[i]);
         botTeam[i]->setPos(redBasePositions[i]);
@@ -527,6 +598,31 @@ void GameSceneWidget::releaseShooting() {
     }
 }
 
+void GameSceneWidget::releaseShootingP2() {
+    if (!isShooting2) return;
+    isShooting2 = false;
+    shotMeterProxy2->hide();
+
+    isBallInAir = true;
+    isPass = false;
+    lastShootingTeam = 2;
+    framesInAir = 0;
+    maxFramesInAir = 30;
+    startBallX = botTeam[activeBotIndex]->x() + 15;
+    startBallY = botTeam[activeBotIndex]->y() + 15;
+    ballPossession = 0;
+
+    if (shotCalculator->isShotSuccessful(p2Model, shotMeterValue2, rng)) {
+        shotWasSuccessful = true;
+        ballTargetX = 263;
+        ballTargetY = 360;
+    } else {
+        shotWasSuccessful = false;
+        ballTargetX = 263 + (rng->generate() * 200 - 100);
+        ballTargetY = 360 + (rng->generate() * 200 - 100);
+    }
+}
+
 void GameSceneWidget::updatePhysics() {
     if (isDeadBall) return;
 
@@ -572,7 +668,7 @@ void GameSceneWidget::updatePhysics() {
             if (std::hypot(myTeam[i]->x() + 15 - ballX, myTeam[i]->y() + 15 - ballY) < 35) {
                 ballPossession = 1;
                 activePlayerIndex = i;
-                showStatusMessage("ВЫ ПОДОБРАЛИ МЯЧ!");
+                showStatusMessage(gameMode == 2 ? "ИГРОК 1 ПОДОБРАЛ МЯЧ!" : "ВЫ ПОДОБРАЛИ МЯЧ!");
                 break;
             }
         }
@@ -581,11 +677,17 @@ void GameSceneWidget::updatePhysics() {
                 if (std::hypot(botTeam[i]->x() + 15 - ballX, botTeam[i]->y() + 15 - ballY) < 35) {
                     ballPossession = 2;
                     activeBotIndex = i;
-                    showStatusMessage("БОТ ПОДОБРАЛ МЯЧ!");
+                    showStatusMessage(gameMode == 2 ? "ИГРОК 2 ПОДОБРАЛ МЯЧ!" : "БОТ ПОДОБРАЛ МЯЧ!");
                     break;
                 }
             }
         }
+    }
+
+    bool p1Stunned = false;
+    if (p1StunTimer > 0) {
+        p1StunTimer--;
+        p1Stunned = true;
     }
 
     if (p1Model->isSuperpowerActive()) {
@@ -597,21 +699,31 @@ void GameSceneWidget::updatePhysics() {
         p1Model->updateStamina(0.1);
     }
 
-    if (keys[Qt::Key_Shift]) {
+    if (keys[Qt::Key_Shift] && !p1Stunned) {
         if (p1Model->activateSuperpower()) {
             if (p1Model->getSuperpower() == Superpower::INVISIBILITY_AND_STRIKE) {
-                showStatusMessage("НЕВИДИМОСТЬ И УДАР!");
+                showStatusMessage("ИГРОК 1: НЕВИДИМОСТЬ И УДАР!");
                 for (size_t i = 0; i < botTeam.size(); ++i) {
                     double dist = std::hypot(botTeam[i]->x() - myTeam[activePlayerIndex]->x(), botTeam[i]->y() - myTeam[activePlayerIndex]->y());
                     if (dist < 200.0) {
                         botStunTimers[i] = 180;
                     }
                 }
+            } else if (p1Model->getSuperpower() == Superpower::STUN_OPPONENTS) {
+                showStatusMessage("ИГРОК 1: ТАКТИЧЕСКИЙ ШОК!");
+                for (size_t i = 0; i < botTeam.size(); ++i) {
+                    double dist = std::hypot(botTeam[i]->x() - myTeam[activePlayerIndex]->x(), botTeam[i]->y() - myTeam[activePlayerIndex]->y());
+                    if (dist < 250.0) {
+                        botStunTimers[i] = 120;
+                    }
+                }
+            } else {
+                showStatusMessage("ИГРОК 1: СУПЕРСПОСОБНОСТЬ!");
             }
         }
     }
 
-    if (keys[Qt::Key_Q] && ballPossession == 1 && myTeam.size() > 1) {
+    if (keys[Qt::Key_Q] && ballPossession == 1 && myTeam.size() > 1 && !p1Stunned) {
         keys[Qt::Key_Q] = false;
         int bestIdx = activePlayerIndex;
         double minDist = 1e9;
@@ -623,70 +735,188 @@ void GameSceneWidget::updatePhysics() {
         passBall(myTeam[activePlayerIndex]->x(), myTeam[activePlayerIndex]->y(), myTeam[bestIdx]->x(), myTeam[bestIdx]->y(), 1, bestIdx);
     }
 
-    if (keys[Qt::Key_E]) {
+    if (keys[Qt::Key_E] && !p1Stunned) {
         keys[Qt::Key_E] = false;
         if (ballPossession == 2) {
             double dist = std::hypot(botTeam[activeBotIndex]->x() - myTeam[activePlayerIndex]->x(), botTeam[activeBotIndex]->y() - myTeam[activePlayerIndex]->y());
             double playerStealProb = 0.35 * (p1Athleticism / p2Athleticism);
             if (dist < 75.0 && rng->generate() < playerStealProb) {
                 foulAudio->play();
+                isShooting2 = false;
+                shotMeterProxy2->hide();
                 ballPossession = 1;
-                showStatusMessage("ВЫ ПЕРЕХВАТИЛИ МЯЧ!");
+                showStatusMessage(gameMode == 2 ? "ИГРОК 1 ПЕРЕХВАТИЛ МЯЧ!" : "ВЫ ПЕРЕХВАТИЛИ МЯЧ!");
             }
         }
     }
 
-    if (keys[Qt::Key_F] && ballPossession == 1) {
+    if (keys[Qt::Key_F] && ballPossession == 1 && !p1Stunned) {
         keys[Qt::Key_F] = false;
         double dist = std::hypot(botTeam[activeBotIndex]->x() - myTeam[activePlayerIndex]->x(), botTeam[activeBotIndex]->y() - myTeam[activePlayerIndex]->y());
         if (dist < 65.0 && rng->generate() < 0.4) {
             botStunTimers[activeBotIndex] = 60;
-            showStatusMessage("УДАЧНЫЙ ФИНТ!");
+            showStatusMessage(gameMode == 2 ? "УДАЧНЫЙ ФИНТ ИГРОКА 1!" : "УДАЧНЫЙ ФИНТ!");
         }
     }
 
-    if (p1Model->isSuperpowerActive() && p1Model->getSuperpower() == Superpower::INVISIBILITY_AND_STRIKE) {
+    if (p1Stunned) {
+        myTeam[activePlayerIndex]->setBrush(QBrush(QColor(100, 180, 255)));
+    } else if (p1Model->isSuperpowerActive() && p1Model->getSuperpower() == Superpower::INVISIBILITY_AND_STRIKE) {
         myTeam[activePlayerIndex]->setBrush(QBrush(QColor(0, 0, 255, 70)));
     } else {
         myTeam[activePlayerIndex]->setBrush(QBrush(Qt::blue));
     }
 
-    double speed = p1Model->getSpeed();
-    double dx = 0, dy = 0;
-    if (keys[Qt::Key_W]) dy -= speed;
-    if (keys[Qt::Key_S]) dy += speed;
-    if (keys[Qt::Key_A]) dx -= speed;
-    if (keys[Qt::Key_D]) dx += speed;
+    if (!p1Stunned) {
+        double speed = p1Model->getSpeed();
+        double dx = 0, dy = 0;
+        if (keys[Qt::Key_W]) dy -= speed;
+        if (keys[Qt::Key_S]) dy += speed;
+        if (keys[Qt::Key_A]) dx -= speed;
+        if (keys[Qt::Key_D]) dx += speed;
 
-    if (dx != 0 && dy != 0) {
-        double length = std::sqrt(dx * dx + dy * dy);
-        dx = (dx / length) * speed;
-        dy = (dy / length) * speed;
-    }
-
-    if (dx != 0 || dy != 0) {
-        movePlayer(myTeam[activePlayerIndex], dx, dy);
-    }
-
-    if (keys[Qt::Key_Space]) {
-        if (!isShooting && ballPossession == 1) {
-            isShooting = true;
-            shotMeterValue = 0.0;
-            shotMeterProxy->show();
+        if (dx != 0 && dy != 0) {
+            double length = std::sqrt(dx * dx + dy * dy);
+            dx = (dx / length) * speed;
+            dy = (dy / length) * speed;
         }
-        if (isShooting) {
-            shotMeterValue += 0.02;
-            if (shotMeterValue > 1.0) shotMeterValue = 0.0;
-            shotMeter->setValue(static_cast<int>(shotMeterValue * 100));
-            shotMeterProxy->setPos(myTeam[activePlayerIndex]->x() - 85, myTeam[activePlayerIndex]->y() - 30);
+
+        if (dx != 0 || dy != 0) {
+            movePlayer(myTeam[activePlayerIndex], dx, dy);
+        }
+
+        if (keys[Qt::Key_Space]) {
+            if (!isShooting && ballPossession == 1) {
+                isShooting = true;
+                shotMeterValue = 0.0;
+                shotMeterProxy->show();
+            }
+            if (isShooting) {
+                shotMeterValue += 0.02;
+                if (shotMeterValue > 1.0) shotMeterValue = 0.0;
+                shotMeter->setValue(static_cast<int>(shotMeterValue * 100));
+                shotMeterProxy->setPos(myTeam[activePlayerIndex]->x() - 85, myTeam[activePlayerIndex]->y() - 30);
+            }
+        } else {
+            if (isShooting) {
+                releaseShooting();
+            }
+        }
+    } else if (isShooting) {
+        isShooting = false;
+        shotMeterProxy->hide();
+    }
+
+    if (gameMode == 2) {
+        bool p2Stunned = false;
+        if (botStunTimers[0] > 0) {
+            botStunTimers[0]--;
+            p2Stunned = true;
+        }
+
+        if (p2Model->isSuperpowerActive()) {
+            p2Model->updateStamina(-0.3);
+            if (p2Model->getStamina() <= 0) {
+                p2Model->deactivateSuperpower();
+            }
+        } else {
+            p2Model->updateStamina(0.1);
+        }
+
+        if (keys[Qt::Key_M] && !p2Stunned) {
+            if (p2Model->activateSuperpower()) {
+                if (p2Model->getSuperpower() == Superpower::INVISIBILITY_AND_STRIKE) {
+                    showStatusMessage("ИГРОК 2: НЕВИДИМОСТЬ И УДАР!");
+                    double dist = std::hypot(myTeam[0]->x() - botTeam[0]->x(), myTeam[0]->y() - botTeam[0]->y());
+                    if (dist < 200.0) {
+                        p1StunTimer = 180;
+                    }
+                } else if (p2Model->getSuperpower() == Superpower::STUN_OPPONENTS) {
+                    showStatusMessage("ИГРОК 2: ТАКТИЧЕСКИЙ ШОК!");
+                    double dist = std::hypot(myTeam[0]->x() - botTeam[0]->x(), myTeam[0]->y() - botTeam[0]->y());
+                    if (dist < 250.0) {
+                        p1StunTimer = 120;
+                    }
+                } else {
+                    showStatusMessage("ИГРОК 2: СУПЕРСПОСОБНОСТЬ!");
+                }
+            }
+        }
+
+        if (keys[Qt::Key_K] && !p2Stunned) {
+            keys[Qt::Key_K] = false;
+            if (ballPossession == 1) {
+                double dist = std::hypot(myTeam[0]->x() - botTeam[0]->x(), myTeam[0]->y() - botTeam[0]->y());
+                double p2StealProb = 0.35 * (p2Athleticism / p1Athleticism);
+                if (dist < 75.0 && rng->generate() < p2StealProb) {
+                    foulAudio->play();
+                    isShooting = false;
+                    shotMeterProxy->hide();
+                    ballPossession = 2;
+                    showStatusMessage("ИГРОК 2 ПЕРЕХВАТИЛ МЯЧ!");
+                }
+            }
+        }
+
+        if (keys[Qt::Key_L] && ballPossession == 2 && !p2Stunned) {
+            keys[Qt::Key_L] = false;
+            double dist = std::hypot(myTeam[0]->x() - botTeam[0]->x(), myTeam[0]->y() - botTeam[0]->y());
+            if (dist < 65.0 && rng->generate() < 0.4) {
+                p1StunTimer = 60;
+                showStatusMessage("УДАЧНЫЙ ФИНТ ИГРОКА 2!");
+            }
+        }
+
+        if (p2Stunned) {
+            botTeam[0]->setBrush(QBrush(QColor(255, 100, 100)));
+        } else if (p2Model->isSuperpowerActive() && p2Model->getSuperpower() == Superpower::INVISIBILITY_AND_STRIKE) {
+            botTeam[0]->setBrush(QBrush(QColor(255, 0, 0, 70)));
+        } else {
+            botTeam[0]->setBrush(QBrush(Qt::red));
+        }
+
+        if (!p2Stunned) {
+            double speed2 = p2Model->getSpeed();
+            double dx2 = 0, dy2 = 0;
+            if (keys[Qt::Key_Up]) dy2 -= speed2;
+            if (keys[Qt::Key_Down]) dy2 += speed2;
+            if (keys[Qt::Key_Left]) dx2 -= speed2;
+            if (keys[Qt::Key_Right]) dx2 += speed2;
+
+            if (dx2 != 0 && dy2 != 0) {
+                double length2 = std::sqrt(dx2 * dx2 + dy2 * dy2);
+                dx2 = (dx2 / length2) * speed2;
+                dy2 = (dy2 / length2) * speed2;
+            }
+
+            if (dx2 != 0 || dy2 != 0) {
+                movePlayer(botTeam[0], dx2, dy2);
+            }
+
+            if (keys[Qt::Key_Return]) {
+                if (!isShooting2 && ballPossession == 2) {
+                    isShooting2 = true;
+                    shotMeterValue2 = 0.0;
+                    shotMeterProxy2->show();
+                }
+                if (isShooting2) {
+                    shotMeterValue2 += 0.02;
+                    if (shotMeterValue2 > 1.0) shotMeterValue2 = 0.0;
+                    shotMeter2->setValue(static_cast<int>(shotMeterValue2 * 100));
+                    shotMeterProxy2->setPos(botTeam[0]->x() - 85, botTeam[0]->y() - 30);
+                }
+            } else {
+                if (isShooting2) {
+                    releaseShootingP2();
+                }
+            }
+        } else if (isShooting2) {
+            isShooting2 = false;
+            shotMeterProxy2->hide();
         }
     } else {
-        if (isShooting) {
-            releaseShooting();
-        }
+        updateAIMovement();
     }
-
-    updateAIMovement();
 
     if (ballPossession == 1) {
         ballX = myTeam[activePlayerIndex]->x() + 15;
@@ -707,7 +937,6 @@ void GameSceneWidget::movePlayer(QGraphicsEllipseItem* item, double dx, double d
     item->setPos(nx, ny);
 }
 
-// Новый унифицированный метод перемещения для ботов обеих команд
 void GameSceneWidget::moveEntity(QGraphicsEllipseItem* item, double tx, double ty, double speed) {
     double bx = item->x();
     double by = item->y();
@@ -727,28 +956,23 @@ void GameSceneWidget::moveEntity(QGraphicsEllipseItem* item, double tx, double t
 }
 
 void GameSceneWidget::updateAIMovement() {
-    // 1. ИИ Синей Команды (союзники игрока)
     for (size_t i = 0; i < myTeam.size(); ++i) {
-        if (static_cast<int>(i) == activePlayerIndex) continue; // Управляется игроком
+        if (static_cast<int>(i) == activePlayerIndex) continue;
 
-        double aiSpeed = p1Model->getSpeed() * 0.85; // Боты-союзники чуть медленнее
+        double aiSpeed = p1Model->getSpeed() * 0.85;
 
         if (ballPossession == 1) {
-            // Распределяются вокруг кольца красных в ожидании паса
             double angle = (M_PI / 2) + (M_PI / 4) * i;
             double tx = 1017 + 200 * cos(angle);
             double ty = 360 + 200 * sin(angle);
             moveEntity(myTeam[i], tx, ty, aiSpeed);
         } else if (ballPossession == 2) {
-            // Защита: опекают своего соперника
             moveEntity(myTeam[i], botTeam[i]->x() - 40, botTeam[i]->y(), aiSpeed);
         } else {
-            // Идут за мячом, если он ничейный
             moveEntity(myTeam[i], ballX, ballY, aiSpeed);
         }
     }
 
-    // 2. ИИ Красной Команды (соперники)
     for (size_t i = 0; i < botTeam.size(); ++i) {
         bool isStunned = false;
         if (botStunTimers[i] > 0) {
@@ -761,7 +985,6 @@ void GameSceneWidget::updateAIMovement() {
 
         double currentBotSpeed = p2Model->getSpeed();
 
-        // Применение рывка-спринта, если активирован
         if (botSprintTimers[i] > 0) {
             botSprintTimers[i]--;
             currentBotSpeed += 1.5;
@@ -772,11 +995,10 @@ void GameSceneWidget::updateAIMovement() {
             if (isInvisible) {
                 moveEntity(botTeam[i], redBasePositions[i].x(), redBasePositions[i].y(), currentBotSpeed);
             } else {
-                // Если противник опекает активного игрока, и дистанция увеличивается (игрок обходит), есть шанс на спринт
                 if (static_cast<int>(i) == activePlayerIndex && !isStunned) {
                     double distToPlayer = std::hypot(botTeam[i]->x() - myTeam[activePlayerIndex]->x(), botTeam[i]->y() - myTeam[activePlayerIndex]->y());
                     if (distToPlayer > 60.0 && distToPlayer < 180.0 && rng->generate() < 0.02) {
-                        botSprintTimers[i] = 40; // ~0.8 секунды рывка
+                        botSprintTimers[i] = 40;
                     }
                 }
 
@@ -788,6 +1010,8 @@ void GameSceneWidget::updateAIMovement() {
 
                 if (!isStunned && distToPlayer < 50 && rng->generate() < adjustedStealCheck) {
                     foulAudio->play();
+                    isShooting = false;
+                    shotMeterProxy->hide();
                     ballPossession = 2;
                     activeBotIndex = i;
                     showStatusMessage("БОТ ПЕРЕХВАТИЛ МЯЧ!");
