@@ -3,6 +3,7 @@
 #include <QMainWindow>
 #include <QStackedWidget>
 #include <QPushButton>
+#include <QLabel>
 #include <QMediaPlayer>
 #include <QAudioOutput>
 #include <QKeyEvent>
@@ -32,18 +33,23 @@ private slots:
     void showInstructions();
     void showMenu();
     void pickRandomCharacter();
-    void runCoreTests();
+    void onOnlineModeClicked();
+
 private:
     QStackedWidget* stackedWidget;
     QWidget* menuWidget;
     QWidget* charSelectWidget;
     QWidget* instructionsWidget;
     GameSceneWidget* gameWidget;
+    QLabel* charSelectHeaderLabel;
     QMediaPlayer* menuMusic;
     QAudioOutput* menuMusicOutput;
     std::vector<CharacterStats> allCharacters;
     CharacterStats selectedP1;
+    CharacterStats selectedP2;
     int pendingGameMode = 1;
+    bool selectingPlayerTwo = false;
+
     QPushButton* createPlayerCard(const QString& imgPath, const QString& name, const QString& spText, const QString& statsText);
     void onModeSelected(int mode);
     void onCharacterSelected(CharacterStats stats);
