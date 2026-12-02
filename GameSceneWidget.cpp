@@ -1,0 +1,817 @@
+#include "GameSceneWidget.h"
+#include <QGraphicsProxyWidget>
+#include <QVBoxLayout>
+#include <QHBoxLayout>
+#include <QGridLayout>
+#include <QPainterPath>
+#include <QPushButton>
+#include <algorithm>
+#include <cmath>
+
+GameSceneWidget::GameSceneWidget(QWidget *parent) : QWidget(parent),
+    p1Model(nullptr), p2Model(nullptr), rng(new RealRandomGenerator()), mobileOverlay(nullptr)
+{
+    shotCalculator = ShotCalculatorFactory::createCalculator();
+
+    setFocusPolicy(Qt::StrongFocus);
+
+    scene = new QGraphicsScene(this);
+    scene->setSceneRect(0, 0, 1280, 720);
+    scene->setBackgroundBrush(QBrush(Qt::black));
+
+    QLinearGradient floorGrad(0, 0, 0, 720);
+    floorGrad.setColorAt(0, QColor(240, 160, 95));
+    floorGrad.setColorAt(1, QColor(195, 110, 50));
+    scene->addRect(50, 50, 1180, 620, QPen(Qt::NoPen), QBrush(floorGrad));
+    scene->addRect(50, 50, 1180, 620, QPen(Qt::white, 3), QBrush(Qt::NoBrush));
+
+    scene->addRect(50, 260, 240, 200, QPen(Qt::white, 2), QBrush(Qt::NoBrush));
+    scene->addRect(990, 260, 240, 200, QPen(Qt::white, 2), QBrush(Qt::NoBrush));
+    scene->addEllipse(560, 280, 160, 160, QPen(Qt::white, 2), QBrush(Qt::NoBrush));
+    scene->addLine(640, 50, 640, 670, QPen(Qt::white, 3));
+
+    scene->addRect(240, 290, 8, 140, QPen(Qt::black), QBrush(Qt::white));
+    scene->addEllipse(248, 345, 30, 30, QPen(Qt::red, 4), QBrush(Qt::NoBrush));
+    scene->addRect(1032, 290, 8, 140, QPen(Qt::black), QBrush(Qt::white));
+    scene->addEllipse(1002, 345, 30, 30, QPen(Qt::red, 4), QBrush(Qt::NoBrush));
+
+    QPainterPath leftArc;
+    leftArc.arcMoveTo(50, 160, 400, 400, 270);
+    leftArc.arcTo(50, 160, 400, 400, 270, 180);
+    scene->addPath(leftArc, QPen(Qt::white, 3));
+
+    QPainterPath rightArc;
+    rightArc.arcMoveTo(830, 160, 400, 400, 90);
+    rightArc.arcTo(830, 160, 400, 400, 90, 180);
+    scene->addPath(rightArc, QPen(Qt::white, 3));
+
+    ballItem = scene->addEllipse(0, 0, 16, 16, QPen(Qt::black, 1), QBrush(QColor(255, 120, 0)));
+    ballItem->setZValue(10);
+
+    view = new QGraphicsView(scene, this);
+    view->setRenderHint(QPainter::Antialiasing);
+    view->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    view->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    view->setFocusPolicy(Qt::NoFocus);
+    view->setInteractive(true);
+    view->setFrameShape(QFrame::NoFrame);
+
+    QVBoxLayout* mainLayout = new QVBoxLayout(this);
+    mainLayout->setContentsMargins(0, 0, 0, 0);
+    mainLayout->addWidget(view);
+
+    QWidget* hud = new QWidget();
+    hud->setStyleSheet("background-color: rgba(0,0,0,160); border-radius: 8px;");
+    hud->setFixedSize(1200, 60);
+
+    QHBoxLayout* hudLayout = new QHBoxLayout(hud);
+    scoreLabel = new QLabel("0 : 0", hud);
+    scoreLabel->setStyleSheet("color: #ff6d00; font-size: 28px; font-weight: bold;");
+    timeLabel = new QLabel("02:00", hud);
+    timeLabel->setStyleSheet("color: white; font-size: 24px;");
+    stateLabel = new QLabel("ПРИГОТОВИТЬСЯ...", hud);
+    stateLabel->setStyleSheet("color: #00e5ff; font-size: 20px; font-weight: bold;");
+
+    QPushButton* btnMute = new QPushButton("ЗВУК: ВКЛ", hud);
+    btnMute->setStyleSheet("QPushButton { background-color: #37474f; color: white; font-weight: bold; border-radius: 4px; padding: 5px 15px; } QPushButton:pressed { background-color: #4f5b62; }");
+    btnMute->setFocusPolicy(Qt::NoFocus);
+
+    QPushButton* btnLeave = new QPushButton("ВЫЙТИ", hud);
+    btnLeave->setStyleSheet("QPushButton { background-color: #d32f2f; color: white; font-weight: bold; border-radius: 4px; padding: 5px 15px; } QPushButton:pressed { background-color: #b71c1c; }");
+    btnLeave->setFocusPolicy(Qt::NoFocus);
+    connect(btnLeave, &QPushButton::clicked, this, &GameSceneWidget::backToMenuRequested);
+
+    hudLayout->addWidget(scoreLabel);
+    hudLayout->addStretch();
+    hudLayout->addWidget(stateLabel);
+    hudLayout->addStretch();
+    hudLayout->addWidget(timeLabel);
+    hudLayout->addWidget(btnMute);
+    hudLayout->addWidget(btnLeave);
+
+    QGraphicsProxyWidget* hudProxy = scene->addWidget(hud);
+    hudProxy->setPos(40, 60);
+    hudProxy->setZValue(100);
+
+    shotMeter = new QProgressBar();
+    shotMeter->setRange(0, 100);
+    shotMeter->setValue(0);
+    shotMeter->setTextVisible(false);
+    shotMeter->setStyleSheet("QProgressBar { border: 2px solid white; background: rgba(0,0,0,100); height: 15px; border-radius: 4px; } QProgressBar::chunk { background-color: #00e676; }");
+    shotMeter->resize(200, 20);
+
+    shotMeterProxy = scene->addWidget(shotMeter);
+    shotMeterProxy->setZValue(100);
+    shotMeterProxy->hide();
+
+    fansAudio = new QMediaPlayer(this);
+    fansOut = new QAudioOutput(this);
+    fansAudio->setAudioOutput(fansOut);
+    fansAudio->setSource(QUrl("qrc:/fans.mp3"));
+    fansAudio->setLoops(QMediaPlayer::Infinite);
+    fansOut->setVolume(0.3);
+
+    foulAudio = new QMediaPlayer(this);
+    foulOut = new QAudioOutput(this);
+    foulAudio->setAudioOutput(foulOut);
+    foulAudio->setSource(QUrl("qrc:/foul.mp3"));
+    foulOut->setVolume(0.6);
+
+    startAudio = new QMediaPlayer(this);
+    startOut = new QAudioOutput(this);
+    startAudio->setAudioOutput(startOut);
+    startAudio->setSource(QUrl("qrc:/game_start.mp3"));
+    startOut->setVolume(0.7);
+
+    connect(btnMute, &QPushButton::clicked, this, [this, btnMute]() {
+        isMuted = !isMuted;
+        fansOut->setMuted(isMuted);
+        foulOut->setMuted(isMuted);
+        startOut->setMuted(isMuted);
+        btnMute->setText(isMuted ? "ЗВУК: ВЫКЛ" : "ЗВУК: ВКЛ");
+        btnMute->setStyleSheet(isMuted ?
+                                   "QPushButton { background-color: #757575; color: #e0e0e0; font-weight: bold; border-radius: 4px; padding: 5px 15px; }" :
+                                   "QPushButton { background-color: #37474f; color: white; font-weight: bold; border-radius: 4px; padding: 5px 15px; }");
+    });
+
+    observers.push_back(new ScoreBoardObserver(scoreLabel));
+    setupMobileControls();
+
+    gameLoopTimer = new QTimer(this);
+    connect(gameLoopTimer, &QTimer::timeout, this, &GameSceneWidget::updatePhysics);
+    matchTimer = new QTimer(this);
+    connect(matchTimer, &QTimer::timeout, this, &GameSceneWidget::updateMatchTimer);
+    countdownTimer = new QTimer(this);
+    connect(countdownTimer, &QTimer::timeout, this, &GameSceneWidget::updateCountdown);
+
+    blueBasePositions = {{450, 360}, {350, 200}, {350, 520}, {250, 280}, {250, 440}};
+    redBasePositions  = {{830, 360}, {930, 200}, {930, 520}, {1030, 280}, {1030, 440}};
+}
+
+GameSceneWidget::~GameSceneWidget() {
+    delete p1Model;
+    delete p2Model;
+    delete rng;
+    delete shotCalculator;
+    for (auto obs : observers) delete obs;
+}
+
+void GameSceneWidget::resizeEvent(QResizeEvent *event) {
+    QWidget::resizeEvent(event);
+    view->fitInView(scene->sceneRect(), Qt::KeepAspectRatio);
+}
+
+void GameSceneWidget::setupMobileControls() {
+    mobileOverlay = new QWidget();
+    mobileOverlay->setFixedSize(1160, 180);
+    mobileOverlay->setAttribute(Qt::WA_TranslucentBackground);
+
+    QHBoxLayout* overlayLayout = new QHBoxLayout(mobileOverlay);
+    overlayLayout->setContentsMargins(0, 0, 0, 0);
+
+    QWidget* joyWidget = new QWidget(mobileOverlay);
+    QGridLayout* joyGrid = new QGridLayout(joyWidget);
+    joyGrid->setSpacing(5);
+
+    QPushButton* btnW = new QPushButton("▲", joyWidget);
+    QPushButton* btnA = new QPushButton("◀", joyWidget);
+    QPushButton* btnS = new QPushButton("▼", joyWidget);
+    QPushButton* btnD = new QPushButton("▶", joyWidget);
+
+    QString joyStyle = "QPushButton { background-color: rgba(255,255,255,80); color: white; font-size: 22px; border-radius: 22px; width: 44px; height: 44px; border: 1px solid rgba(255,255,255,150); } QPushButton:pressed { background-color: rgba(255,255,255,180); color: black; }";
+    btnW->setStyleSheet(joyStyle); btnA->setStyleSheet(joyStyle);
+    btnS->setStyleSheet(joyStyle); btnD->setStyleSheet(joyStyle);
+
+    btnW->setFocusPolicy(Qt::NoFocus); btnA->setFocusPolicy(Qt::NoFocus);
+    btnS->setFocusPolicy(Qt::NoFocus); btnD->setFocusPolicy(Qt::NoFocus);
+
+    joyGrid->addWidget(btnW, 0, 1);
+    joyGrid->addWidget(btnA, 1, 0);
+    joyGrid->addWidget(btnD, 1, 2);
+    joyGrid->addWidget(btnS, 2, 1);
+
+    connect(btnW, &QPushButton::pressed, this, [this]() { keys[Qt::Key_W] = true; });
+    connect(btnW, &QPushButton::released, this, [this]() { keys[Qt::Key_W] = false; });
+    connect(btnA, &QPushButton::pressed, this, [this]() { keys[Qt::Key_A] = true; });
+    connect(btnA, &QPushButton::released, this, [this]() { keys[Qt::Key_A] = false; });
+    connect(btnS, &QPushButton::pressed, this, [this]() { keys[Qt::Key_S] = true; });
+    connect(btnS, &QPushButton::released, this, [this]() { keys[Qt::Key_S] = false; });
+    connect(btnD, &QPushButton::pressed, this, [this]() { keys[Qt::Key_D] = true; });
+    connect(btnD, &QPushButton::released, this, [this]() { keys[Qt::Key_D] = false; });
+
+    QWidget* actionWidget = new QWidget(mobileOverlay);
+    QVBoxLayout* actionLayout = new QVBoxLayout(actionWidget);
+    actionLayout->setSpacing(10);
+
+    QPushButton* btnActionShoot = new QPushButton("БРОСОК (ПРОБЕЛ)", actionWidget);
+    QPushButton* btnActionSuper = new QPushButton("СУПЕРСИЛА (SHIFT)", actionWidget);
+
+    btnActionShoot->setFocusPolicy(Qt::NoFocus);
+    btnActionSuper->setFocusPolicy(Qt::NoFocus);
+
+    btnActionShoot->setStyleSheet("QPushButton { background-color: #e65100; color: white; font-weight: bold; border-radius: 10px; min-width: 180px; min-height: 45px; font-size: 14px; } QPushButton:pressed { background-color: #ff6d00; }");
+    btnActionSuper->setStyleSheet("QPushButton { background-color: #00e5ff; color: black; font-weight: bold; border-radius: 10px; min-width: 180px; min-height: 45px; font-size: 14px; } QPushButton:pressed { background-color: white; }");
+
+    connect(btnActionShoot, &QPushButton::pressed, this, [this]() { keys[Qt::Key_Space] = true; });
+    connect(btnActionShoot, &QPushButton::released, this, [this]() { keys[Qt::Key_Space] = false; if(isShooting) releaseShooting(); });
+    connect(btnActionSuper, &QPushButton::pressed, this, [this]() { keys[Qt::Key_Shift] = true; });
+    connect(btnActionSuper, &QPushButton::released, this, [this]() { keys[Qt::Key_Shift] = false; });
+
+    actionLayout->addWidget(btnActionShoot);
+    actionLayout->addWidget(btnActionSuper);
+
+    QGraphicsProxyWidget* mobileProxy = scene->addWidget(mobileOverlay);
+    mobileProxy->setPos(60, 500);
+    mobileProxy->setZValue(100);
+
+#if defined(Q_OS_ANDROID) || defined(Q_OS_IOS)
+    mobileOverlay->show();
+#else
+    mobileOverlay->hide();
+#endif
+}
+
+void GameSceneWidget::showEvent(QShowEvent *event) {
+    QWidget::showEvent(event);
+    view->fitInView(scene->sceneRect(), Qt::KeepAspectRatio);
+    QTimer::singleShot(100, this, [this]() {
+        this->setFocus(Qt::ActiveWindowFocusReason);
+        this->activateWindow();
+    });
+}
+
+void GameSceneWidget::mousePressEvent(QMouseEvent *event) {
+    this->setFocus(Qt::ActiveWindowFocusReason);
+    QWidget::mousePressEvent(event);
+}
+
+void GameSceneWidget::setupGame(int mode, const QString& p1Name, const QString& p2Name) {
+    gameMode = mode;
+    blueScore = 0;
+    redScore = 0;
+    remainingTime = 120;
+    countdownValue = 3;
+    ballX = 640;
+    ballY = 360;
+    ballPossession = 1;
+    isShooting = false;
+    isDeadBall = true;
+    isBallInAir = false;
+    activePlayerIndex = 0;
+    activeBotIndex = 0;
+
+    notifyScore(blueScore, redScore);
+    timeLabel->setText("02:00");
+    stateLabel->setText(QString("ВЫБРАН: %1. ПРИГОТОВИТЬСЯ!").arg(p1Name.toUpper()));
+
+    // Повышенная базовая скорость игрока (проще обойти бота)
+    double p1Accuracy = 0.75;
+    double p1Speed = 4.8;
+    p1Athleticism = 1.0;
+
+    if (p1Name.contains("Карри") || p1Name.contains("Curry")) {
+        p1Accuracy = 0.95; p1Speed = 5.0; p1Athleticism = 0.7;
+    } else if (p1Name.contains("Леброн") || p1Name.contains("LeBron")) {
+        p1Accuracy = 0.70; p1Speed = 5.2; p1Athleticism = 1.6;
+    } else if (p1Name.contains("Коби") || p1Name.contains("Kobe")) {
+        p1Accuracy = 0.88; p1Speed = 5.1; p1Athleticism = 1.2;
+    } else if (p1Name == "Антон Владимирович") {
+        p1Accuracy = 0.80; p1Speed = 6.0; p1Athleticism = 1.3;
+    }
+
+    // Базовая скорость ботов немного ниже, чтобы обойти их было возможно
+    double p2Accuracy = 0.65;
+    double p2Speed = 4.2;
+    p2Athleticism = 0.8;
+
+    if (p2Name.contains("Карри") || p2Name.contains("Curry")) {
+        p2Accuracy = 0.95; p2Speed = 4.8; p2Athleticism = 0.7;
+    } else if (p2Name.contains("Леброн") || p2Name.contains("LeBron")) {
+        p2Accuracy = 0.70; p2Speed = 5.0; p2Athleticism = 1.6;
+    }
+
+    delete p1Model;
+    delete p2Model;
+
+    Superpower sp1 = Superpower::SPEED_BOOST;
+    if (p1Name == "Антон Владимирович") sp1 = Superpower::INVISIBILITY_AND_STRIKE;
+    else if (p1Name.contains("Карри") || p1Name.contains("Коби")) sp1 = Superpower::PERFECT_ACCURACY;
+
+    p1Model = new PlayerModel(p1Name.toStdString(), p1Accuracy, p1Speed, 100.0, sp1);
+    p2Model = new PlayerModel(p2Name.toStdString(), p2Accuracy, p2Speed, 100.0, Superpower::NONE);
+
+    for (auto p : myTeam) { scene->removeItem(p); delete p; }
+    for (auto p : botTeam) { scene->removeItem(p); delete p; }
+    myTeam.clear();
+    botTeam.clear();
+
+    int count = (gameMode == 3) ? 5 : 1;
+    botStunTimers.assign(count, 0);
+    botSprintTimers.assign(count, 0); // Инициализация таймеров рывка для ботов
+
+    for (int i = 0; i < count; ++i) {
+        auto p1 = scene->addEllipse(0, 0, 30, 30, QPen(Qt::black), QBrush(Qt::blue));
+        p1->setPos(blueBasePositions[i]);
+        myTeam.push_back(p1);
+
+        auto p2 = scene->addEllipse(0, 0, 30, 30, QPen(Qt::black), QBrush(Qt::red));
+        p2->setPos(redBasePositions[i]);
+        botTeam.push_back(p2);
+    }
+
+    ballItem->setPos(ballX - 8, ballY - 8);
+
+    QTimer::singleShot(2000, this, [this](){
+        countdownTimer->start(1000);
+        stateLabel->setText("3");
+    });
+
+    QTimer::singleShot(50, this, [this]() {
+        this->setFocus();
+        this->activateWindow();
+    });
+}
+
+void GameSceneWidget::releaseControl() {
+    gameLoopTimer->stop();
+    matchTimer->stop();
+    countdownTimer->stop();
+    keys.clear();
+    fansAudio->stop();
+}
+
+void GameSceneWidget::keyPressEvent(QKeyEvent *event) {
+    if (event->isAutoRepeat()) return;
+    int key = event->key();
+    QString text = event->text().toLower();
+
+    if (key == Qt::Key_W || key == 1062 || key == 0x0426 || text == "ц" || text == "w") keys[Qt::Key_W] = true;
+    else if (key == Qt::Key_A || key == 1060 || key == 0x0424 || text == "ф" || text == "a") keys[Qt::Key_A] = true;
+    else if (key == Qt::Key_S || key == 1067 || key == 0x042B || text == "ы" || text == "s") keys[Qt::Key_S] = true;
+    else if (key == Qt::Key_D || key == 1042 || key == 0x0412 || text == "в" || text == "d") keys[Qt::Key_D] = true;
+    else if (key == Qt::Key_Q || key == 1049 || key == 0x0419 || text == "й" || text == "q") keys[Qt::Key_Q] = true;
+    else if (key == Qt::Key_E || key == 1059 || key == 0x0423 || text == "у" || text == "e") keys[Qt::Key_E] = true;
+    else if (key == Qt::Key_F || key == 1040 || key == 0x0410 || text == "а" || text == "f") keys[Qt::Key_F] = true;
+    else keys[key] = true;
+}
+
+void GameSceneWidget::keyReleaseEvent(QKeyEvent *event) {
+    if (event->isAutoRepeat()) return;
+    int key = event->key();
+    QString text = event->text().toLower();
+
+    if (key == Qt::Key_W || key == 1062 || key == 0x0426 || text == "ц" || text == "w") keys[Qt::Key_W] = false;
+    else if (key == Qt::Key_A || key == 1060 || key == 0x0424 || text == "ф" || text == "a") keys[Qt::Key_A] = false;
+    else if (key == Qt::Key_S || key == 1067 || key == 0x042B || text == "ы" || text == "s") keys[Qt::Key_S] = false;
+    else if (key == Qt::Key_D || key == 1042 || key == 0x0412 || text == "в" || text == "d") keys[Qt::Key_D] = false;
+    else if (key == Qt::Key_Q || key == 1049 || key == 0x0419 || text == "й" || text == "q") keys[Qt::Key_Q] = false;
+    else if (key == Qt::Key_E || key == 1059 || key == 0x0423 || text == "у" || text == "e") keys[Qt::Key_E] = false;
+    else if (key == Qt::Key_F || key == 1040 || key == 0x0410 || text == "а" || text == "f") keys[Qt::Key_F] = false;
+    else keys[key] = false;
+}
+
+void GameSceneWidget::addObserver(IObserver* observer) {
+    observers.push_back(observer);
+}
+
+void GameSceneWidget::removeObserver(IObserver* observer) {
+    auto it = std::find(observers.begin(), observers.end(), observer);
+    if (it != observers.end()) observers.erase(it);
+}
+
+void GameSceneWidget::notifyScore(int blue, int red) {
+    for (auto obs : observers) obs->onScoreChanged(blue, red);
+}
+
+void GameSceneWidget::updateCountdown() {
+    countdownValue--;
+    if (countdownValue > 0) {
+        stateLabel->setText(QString::number(countdownValue));
+    } else {
+        countdownTimer->stop();
+        startAudio->play();
+        fansAudio->play();
+        stateLabel->setText("МАТЧ НАЧАТ!");
+        isDeadBall = false;
+        gameLoopTimer->start(20);
+        matchTimer->start(1000);
+    }
+}
+
+void GameSceneWidget::updateMatchTimer() {
+    if (remainingTime > 0) {
+        remainingTime--;
+        int mins = remainingTime / 60;
+        int secs = remainingTime % 60;
+        timeLabel->setText(QString("%1:%2").arg(mins, 2, 10, QChar('0')).arg(secs, 2, 10, QChar('0')));
+    }
+
+    if (remainingTime <= 0) {
+        releaseControl();
+        if (blueScore > redScore) stateLabel->setText("ВРЕМЯ ВЫШЛО: ВЫ ПОБЕДИЛИ!");
+        else if (redScore > blueScore) stateLabel->setText("ВРЕМЯ ВЫШЛО: ПОБЕДА БОТОВ!");
+        else stateLabel->setText("ВРЕМЯ ВЫШЛО: НИЧЬЯ!");
+    }
+}
+
+void GameSceneWidget::checkWinCondition() {
+    if (blueScore >= 30 || redScore >= 30) {
+        releaseControl();
+        if (blueScore >= 30) stateLabel->setText("МАТЧ ОКОНЧЕН: ВЫ ПОБЕДИЛИ!");
+        else stateLabel->setText("МАТЧ ОКОНЧЕН: ПОБЕДА БОТОВ!");
+    }
+}
+
+void GameSceneWidget::showStatusMessage(const QString& msg) {
+    stateLabel->setText(msg);
+    QTimer::singleShot(2000, this, [this]() {
+        if (!isDeadBall && remainingTime > 0) stateLabel->setText("");
+    });
+}
+
+void GameSceneWidget::scoreGoal(int team, int pts) {
+    isDeadBall = true;
+    foulAudio->play();
+    if (team == 1) {
+        stateLabel->setText(QString("ВЫ ЗАБИЛИ! +%1 ОЧКА").arg(pts));
+        QTimer::singleShot(1500, this, [this]() { resetPositions(2); });
+    } else {
+        stateLabel->setText(QString("БОТ ЗАБИЛ! +%1 ОЧКА").arg(pts));
+        QTimer::singleShot(1500, this, [this]() { resetPositions(1); });
+    }
+    checkWinCondition();
+}
+
+void GameSceneWidget::resetPositions(int newPossession) {
+    if (remainingTime <= 0 || blueScore >= 30 || redScore >= 30) return;
+    ballPossession = newPossession;
+    for (size_t i = 0; i < myTeam.size(); ++i) {
+        myTeam[i]->setPos(blueBasePositions[i]);
+        botTeam[i]->setPos(redBasePositions[i]);
+    }
+    if (newPossession == 1) {
+        activePlayerIndex = 0;
+        ballX = blueBasePositions[0].x() + 15;
+        ballY = blueBasePositions[0].y() + 15;
+    } else {
+        activeBotIndex = 0;
+        ballX = redBasePositions[0].x() + 15;
+        ballY = redBasePositions[0].y() + 15;
+    }
+    ballItem->setPos(ballX - 8, ballY - 8);
+    isDeadBall = false;
+    stateLabel->setText("ИГРА ПРОДОЛЖАЕТСЯ");
+}
+
+void GameSceneWidget::passBall(double sx, double sy, double tx, double ty, int team, int targetIdx) {
+    isBallInAir = true;
+    isPass = true;
+    passTargetTeam = team;
+    passTargetIndex = targetIdx;
+    framesInAir = 0;
+    maxFramesInAir = 15;
+    startBallX = sx + 15;
+    startBallY = sy + 15;
+    ballTargetX = tx + 15;
+    ballTargetY = ty + 15;
+    ballPossession = 0;
+    foulAudio->play();
+}
+
+void GameSceneWidget::botShoot() {
+    int botIdx = activeBotIndex;
+    double sx = botTeam[botIdx]->x();
+    double sy = botTeam[botIdx]->y();
+    isBallInAir = true;
+    isPass = false;
+    lastShootingTeam = 2;
+    framesInAir = 0;
+    maxFramesInAir = 30;
+    startBallX = sx + 15;
+    startBallY = sy + 15;
+    ballPossession = 0;
+
+    if (rng->generate() <= p2Model->getShotAccuracy()) {
+        shotWasSuccessful = true;
+        ballTargetX = 263;
+        ballTargetY = 360;
+    } else {
+        shotWasSuccessful = false;
+        ballTargetX = 263 + (rng->generate() * 200 - 100);
+        ballTargetY = 360 + (rng->generate() * 200 - 100);
+    }
+}
+
+void GameSceneWidget::releaseShooting() {
+    if (!isShooting) return;
+    isShooting = false;
+    shotMeterProxy->hide();
+
+    isBallInAir = true;
+    isPass = false;
+    lastShootingTeam = 1;
+    framesInAir = 0;
+    maxFramesInAir = 30;
+    startBallX = myTeam[activePlayerIndex]->x() + 15;
+    startBallY = myTeam[activePlayerIndex]->y() + 15;
+    ballPossession = 0;
+
+    if (shotCalculator->isShotSuccessful(p1Model, shotMeterValue, rng)) {
+        shotWasSuccessful = true;
+        ballTargetX = 1017;
+        ballTargetY = 360;
+    } else {
+        shotWasSuccessful = false;
+        ballTargetX = 1017 + (rng->generate() * 200 - 100);
+        ballTargetY = 360 + (rng->generate() * 200 - 100);
+    }
+}
+
+void GameSceneWidget::updatePhysics() {
+    if (isDeadBall) return;
+
+    if (isBallInAir) {
+        framesInAir++;
+        double t = (double)framesInAir / maxFramesInAir;
+        ballX = startBallX + (ballTargetX - startBallX) * t;
+        ballY = startBallY + (ballTargetY - startBallY) * t;
+        ballItem->setPos(ballX - 8, ballY - 8);
+
+        if (framesInAir >= maxFramesInAir) {
+            isBallInAir = false;
+            if (isPass) {
+                ballPossession = passTargetTeam;
+                if (passTargetTeam == 1) activePlayerIndex = passTargetIndex;
+                else activeBotIndex = passTargetIndex;
+                isPass = false;
+                showStatusMessage("ПАС ПРИНЯТ");
+            } else {
+                if (shotWasSuccessful) {
+                    if (lastShootingTeam == 1) {
+                        int pts = shotCalculator->calculatePoints(startBallX, startBallY, 1017, 360);
+                        blueScore += pts;
+                        notifyScore(blueScore, redScore);
+                        scoreGoal(1, pts);
+                    } else {
+                        int pts = shotCalculator->calculatePoints(startBallX, startBallY, 263, 360);
+                        redScore += pts;
+                        notifyScore(blueScore, redScore);
+                        scoreGoal(2, pts);
+                    }
+                } else {
+                    foulAudio->play();
+                    showStatusMessage("ПРОМАХ! МЯЧ СВОБОДЕН");
+                }
+            }
+        }
+        return;
+    }
+
+    if (ballPossession == 0 && !isBallInAir) {
+        for (size_t i = 0; i < myTeam.size(); ++i) {
+            if (std::hypot(myTeam[i]->x() + 15 - ballX, myTeam[i]->y() + 15 - ballY) < 35) {
+                ballPossession = 1;
+                activePlayerIndex = i;
+                showStatusMessage("ВЫ ПОДОБРАЛИ МЯЧ!");
+                break;
+            }
+        }
+        if (ballPossession == 0) {
+            for (size_t i = 0; i < botTeam.size(); ++i) {
+                if (std::hypot(botTeam[i]->x() + 15 - ballX, botTeam[i]->y() + 15 - ballY) < 35) {
+                    ballPossession = 2;
+                    activeBotIndex = i;
+                    showStatusMessage("БОТ ПОДОБРАЛ МЯЧ!");
+                    break;
+                }
+            }
+        }
+    }
+
+    if (p1Model->isSuperpowerActive()) {
+        p1Model->updateStamina(-0.3);
+        if (p1Model->getStamina() <= 0) {
+            p1Model->deactivateSuperpower();
+        }
+    } else {
+        p1Model->updateStamina(0.1);
+    }
+
+    if (keys[Qt::Key_Shift]) {
+        if (p1Model->activateSuperpower()) {
+            if (p1Model->getSuperpower() == Superpower::INVISIBILITY_AND_STRIKE) {
+                showStatusMessage("НЕВИДИМОСТЬ И УДАР!");
+                for (size_t i = 0; i < botTeam.size(); ++i) {
+                    double dist = std::hypot(botTeam[i]->x() - myTeam[activePlayerIndex]->x(), botTeam[i]->y() - myTeam[activePlayerIndex]->y());
+                    if (dist < 200.0) {
+                        botStunTimers[i] = 180;
+                    }
+                }
+            }
+        }
+    }
+
+    if (keys[Qt::Key_Q] && ballPossession == 1 && myTeam.size() > 1) {
+        keys[Qt::Key_Q] = false;
+        int bestIdx = activePlayerIndex;
+        double minDist = 1e9;
+        for (size_t i = 0; i < myTeam.size(); ++i) {
+            if (i == static_cast<size_t>(activePlayerIndex)) continue;
+            double d = std::hypot(myTeam[i]->x() - myTeam[activePlayerIndex]->x(), myTeam[i]->y() - myTeam[activePlayerIndex]->y());
+            if (d < minDist) { minDist = d; bestIdx = i; }
+        }
+        passBall(myTeam[activePlayerIndex]->x(), myTeam[activePlayerIndex]->y(), myTeam[bestIdx]->x(), myTeam[bestIdx]->y(), 1, bestIdx);
+    }
+
+    if (keys[Qt::Key_E]) {
+        keys[Qt::Key_E] = false;
+        if (ballPossession == 2) {
+            double dist = std::hypot(botTeam[activeBotIndex]->x() - myTeam[activePlayerIndex]->x(), botTeam[activeBotIndex]->y() - myTeam[activePlayerIndex]->y());
+            double playerStealProb = 0.35 * (p1Athleticism / p2Athleticism);
+            if (dist < 75.0 && rng->generate() < playerStealProb) {
+                foulAudio->play();
+                ballPossession = 1;
+                showStatusMessage("ВЫ ПЕРЕХВАТИЛИ МЯЧ!");
+            }
+        }
+    }
+
+    if (keys[Qt::Key_F] && ballPossession == 1) {
+        keys[Qt::Key_F] = false;
+        double dist = std::hypot(botTeam[activeBotIndex]->x() - myTeam[activePlayerIndex]->x(), botTeam[activeBotIndex]->y() - myTeam[activePlayerIndex]->y());
+        if (dist < 65.0 && rng->generate() < 0.4) {
+            botStunTimers[activeBotIndex] = 60;
+            showStatusMessage("УДАЧНЫЙ ФИНТ!");
+        }
+    }
+
+    if (p1Model->isSuperpowerActive() && p1Model->getSuperpower() == Superpower::INVISIBILITY_AND_STRIKE) {
+        myTeam[activePlayerIndex]->setBrush(QBrush(QColor(0, 0, 255, 70)));
+    } else {
+        myTeam[activePlayerIndex]->setBrush(QBrush(Qt::blue));
+    }
+
+    double speed = p1Model->getSpeed();
+    double dx = 0, dy = 0;
+    if (keys[Qt::Key_W]) dy -= speed;
+    if (keys[Qt::Key_S]) dy += speed;
+    if (keys[Qt::Key_A]) dx -= speed;
+    if (keys[Qt::Key_D]) dx += speed;
+
+    if (dx != 0 && dy != 0) {
+        double length = std::sqrt(dx * dx + dy * dy);
+        dx = (dx / length) * speed;
+        dy = (dy / length) * speed;
+    }
+
+    if (dx != 0 || dy != 0) {
+        movePlayer(myTeam[activePlayerIndex], dx, dy);
+    }
+
+    if (keys[Qt::Key_Space]) {
+        if (!isShooting && ballPossession == 1) {
+            isShooting = true;
+            shotMeterValue = 0.0;
+            shotMeterProxy->show();
+        }
+        if (isShooting) {
+            shotMeterValue += 0.02;
+            if (shotMeterValue > 1.0) shotMeterValue = 0.0;
+            shotMeter->setValue(static_cast<int>(shotMeterValue * 100));
+            shotMeterProxy->setPos(myTeam[activePlayerIndex]->x() - 85, myTeam[activePlayerIndex]->y() - 30);
+        }
+    } else {
+        if (isShooting) {
+            releaseShooting();
+        }
+    }
+
+    updateAIMovement();
+
+    if (ballPossession == 1) {
+        ballX = myTeam[activePlayerIndex]->x() + 15;
+        ballY = myTeam[activePlayerIndex]->y() + 15;
+    } else if (ballPossession == 2) {
+        ballX = botTeam[activeBotIndex]->x() + 15;
+        ballY = botTeam[activeBotIndex]->y() + 15;
+    }
+
+    ballItem->setPos(ballX - 8, ballY - 8);
+}
+
+void GameSceneWidget::movePlayer(QGraphicsEllipseItem* item, double dx, double dy) {
+    double nx = item->x() + dx;
+    double ny = item->y() + dy;
+    nx = std::max(50.0, std::min(1200.0, nx));
+    ny = std::max(50.0, std::min(640.0, ny));
+    item->setPos(nx, ny);
+}
+
+// Новый унифицированный метод перемещения для ботов обеих команд
+void GameSceneWidget::moveEntity(QGraphicsEllipseItem* item, double tx, double ty, double speed) {
+    double bx = item->x();
+    double by = item->y();
+    double dist = std::hypot(tx - bx, ty - by);
+
+    if (dist <= speed) {
+        item->setPos(tx, ty);
+        return;
+    }
+
+    double angle = std::atan2(ty - by, tx - bx);
+    double nx = bx + speed * std::cos(angle);
+    double ny = by + speed * std::sin(angle);
+    nx = std::max(50.0, std::min(1200.0, nx));
+    ny = std::max(50.0, std::min(640.0, ny));
+    item->setPos(nx, ny);
+}
+
+void GameSceneWidget::updateAIMovement() {
+    // 1. ИИ Синей Команды (союзники игрока)
+    for (size_t i = 0; i < myTeam.size(); ++i) {
+        if (static_cast<int>(i) == activePlayerIndex) continue; // Управляется игроком
+
+        double aiSpeed = p1Model->getSpeed() * 0.85; // Боты-союзники чуть медленнее
+
+        if (ballPossession == 1) {
+            // Распределяются вокруг кольца красных в ожидании паса
+            double angle = (M_PI / 2) + (M_PI / 4) * i;
+            double tx = 1017 + 200 * cos(angle);
+            double ty = 360 + 200 * sin(angle);
+            moveEntity(myTeam[i], tx, ty, aiSpeed);
+        } else if (ballPossession == 2) {
+            // Защита: опекают своего соперника
+            moveEntity(myTeam[i], botTeam[i]->x() - 40, botTeam[i]->y(), aiSpeed);
+        } else {
+            // Идут за мячом, если он ничейный
+            moveEntity(myTeam[i], ballX, ballY, aiSpeed);
+        }
+    }
+
+    // 2. ИИ Красной Команды (соперники)
+    for (size_t i = 0; i < botTeam.size(); ++i) {
+        bool isStunned = false;
+        if (botStunTimers[i] > 0) {
+            botStunTimers[i]--;
+            botTeam[i]->setBrush(QBrush(QColor(255, 100, 100)));
+            isStunned = true;
+        } else {
+            botTeam[i]->setBrush(QBrush(Qt::red));
+        }
+
+        double currentBotSpeed = p2Model->getSpeed();
+
+        // Применение рывка-спринта, если активирован
+        if (botSprintTimers[i] > 0) {
+            botSprintTimers[i]--;
+            currentBotSpeed += 1.5;
+        }
+
+        if (ballPossession == 1) {
+            bool isInvisible = (p1Model->isSuperpowerActive() && p1Model->getSuperpower() == Superpower::INVISIBILITY_AND_STRIKE);
+            if (isInvisible) {
+                moveEntity(botTeam[i], redBasePositions[i].x(), redBasePositions[i].y(), currentBotSpeed);
+            } else {
+                // Если противник опекает активного игрока, и дистанция увеличивается (игрок обходит), есть шанс на спринт
+                if (static_cast<int>(i) == activePlayerIndex && !isStunned) {
+                    double distToPlayer = std::hypot(botTeam[i]->x() - myTeam[activePlayerIndex]->x(), botTeam[i]->y() - myTeam[activePlayerIndex]->y());
+                    if (distToPlayer > 60.0 && distToPlayer < 180.0 && rng->generate() < 0.02) {
+                        botSprintTimers[i] = 40; // ~0.8 секунды рывка
+                    }
+                }
+
+                moveEntity(botTeam[i], myTeam[i]->x() + 40, myTeam[i]->y(), currentBotSpeed);
+
+                double distToPlayer = std::hypot(botTeam[i]->x() - myTeam[activePlayerIndex]->x(), botTeam[i]->y() - myTeam[activePlayerIndex]->y());
+                double baseBotStealCheck = (gameMode == 3) ? 0.015 : 0.005;
+                double adjustedStealCheck = baseBotStealCheck / p1Athleticism;
+
+                if (!isStunned && distToPlayer < 50 && rng->generate() < adjustedStealCheck) {
+                    foulAudio->play();
+                    ballPossession = 2;
+                    activeBotIndex = i;
+                    showStatusMessage("БОТ ПЕРЕХВАТИЛ МЯЧ!");
+                }
+            }
+        } else if (ballPossession == 2) {
+            if (i == static_cast<size_t>(activeBotIndex)) {
+                moveEntity(botTeam[i], 263, 360, currentBotSpeed);
+                double distToHoop = std::hypot(botTeam[i]->x() - 263, botTeam[i]->y() - 360);
+
+                if (distToHoop < 250 && rng->generate() < 0.015) {
+                    botShoot();
+                } else if (rng->generate() < 0.005 && botTeam.size() > 1) {
+                    int targetBot = (activeBotIndex + 1) % botTeam.size();
+                    passBall(botTeam[i]->x(), botTeam[i]->y(), botTeam[targetBot]->x(), botTeam[targetBot]->y(), 2, targetBot);
+                }
+            } else {
+                double angle = (M_PI / 4) * i - (M_PI / 2);
+                double tx = 263 + 200 * cos(angle);
+                double ty = 360 + 200 * sin(angle);
+                moveEntity(botTeam[i], tx, ty, currentBotSpeed);
+            }
+        } else {
+            moveEntity(botTeam[i], ballX, ballY, currentBotSpeed);
+        }
+    }
+}

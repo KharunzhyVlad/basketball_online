@@ -1,0 +1,20 @@
+<RCC>
+    <qresource prefix="/">
+        <file>curry.jpg</file>
+        <file>draft_bg.jpg</file>
+        <file>fans.mp3</file>
+        <file>foul.mp3</file>
+        <file>game_start.mp3</file>
+        <file>jordan.jpg</file>
+        <file>kobe.jpg</file>
+        <file>lebron.jpg</file>
+        <file>menu_bg.jpg</file>
+        <file>menu_music.mp3</file>
+        <file>shaq.jpg</file>
+        <file>skripko.jpg</file>
+        <file>staver.jpg</file>
+        <file>vladislav.jpg</file>
+        <file>zubovich.jpg</file>
+        <file>semenchenko.jpg</file>
+    </qresource>
+</RCC>
