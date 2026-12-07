@@ -1,6 +1,7 @@
 <RCC>
     <qresource prefix="/">
         <file>curry.jpg</file>
+        <file>icon.png</file>
         <file>draft_bg.jpg</file>
         <file>fans.mp3</file>
         <file>foul.mp3</file>

@@ -62,11 +62,11 @@ private slots:
 
         qputenv("BASKET_HOST_IP", "10.0.0.42");
         qputenv("BASKET_HOST_PORT", "8899");
-        qputenv("BASKET_PLAYER_NAME", "Максим Александрович");
+        qputenv("BASKET_PLAYER_NAME", "Maxim Alexandrovich");
 
         QCOMPARE(EnvConfig::getHostIp(), QString("10.0.0.42"));
         QCOMPARE(EnvConfig::getHostPort(), static_cast<quint16>(8899));
-        QCOMPARE(EnvConfig::getDefaultPlayerName(), QString("Максим Александрович"));
+        QCOMPARE(EnvConfig::getDefaultPlayerName(), QString("Maxim Alexandrovich"));
 
         qunsetenv("BASKET_HOST_IP");
         qunsetenv("BASKET_HOST_PORT");

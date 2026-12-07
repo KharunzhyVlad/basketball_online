@@ -24,6 +24,8 @@ add_executable(BSUBasketball
     mainwindow.ui
     GameSceneWidget.h
     GameSceneWidget.cpp
+    NetworkManager.h
+    NetworkManager.cpp
     resources.qrc
 )
 target_link_libraries(BSUBasketball PRIVATE
@@ -34,6 +36,8 @@ target_link_libraries(BSUBasketball PRIVATE
 )
 
 if(WIN32)
+    # Иконка самого .exe (проводник, панель задач)
+    target_sources(BSUBasketball PRIVATE app.rc)
     add_custom_command(TARGET BSUBasketball POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
         $<TARGET_FILE:BasketCore>
@@ -45,3 +49,7 @@ enable_testing()
 add_executable(BasketTests tests/TestCoreLogic.cpp)
 target_link_libraries(BasketTests PRIVATE BasketCore Qt6::Test)
 add_test(NAME CoreLogicTests COMMAND BasketTests)
+
+add_executable(NetworkTests tests/TestNetwork.cpp NetworkManager.h NetworkManager.cpp)
+target_link_libraries(NetworkTests PRIVATE Qt6::Network Qt6::Test)
+add_test(NAME NetworkTests COMMAND NetworkTests)
