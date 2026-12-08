@@ -5,6 +5,7 @@
 #include <QDialog>
 #include <QFrame>
 #include <QWindow>
+#include <QTimer>
 #include <QCoreApplication>
 #include <QNetworkInterface>
 #include <QHostAddress>
@@ -312,7 +313,7 @@ void MainWindow::showAboutDialog() {
     devHeader->setAlignment(Qt::AlignCenter);
     devHeader->setStyleSheet("color: #00e5ff; font-size: 14px; font-weight: bold; letter-spacing: 3px; background: transparent;");
 
-    QLabel* devs = new QLabel("Скрипко Максим Денисович<br>Хорунжий Владислав Андреевич");
+    QLabel* devs = new QLabel("Хорунжий Владислав Андреевич<br>Скрипко Максим Денисович");
     devs->setAlignment(Qt::AlignCenter);
     devs->setStyleSheet("color: white; font-size: 20px; font-weight: bold; background: transparent;");
 
@@ -445,7 +446,6 @@ void MainWindow::onNetMessage(const QJsonObject& msg) {
     if (onlineStarted) return;
     const QString type = msg["type"].toString();
     if (type == "HELLO" && netManager->isServer()) {
-        // Хост получил имя клиента: рассылаем START и запускаем матч
         const QString remoteName = msg["name"].toString("Соперник");
         QJsonObject start;
         start["type"] = "START";
@@ -566,7 +566,10 @@ void MainWindow::buildTopBar() {
     btnMin->setFocusPolicy(Qt::NoFocus);
     btnMin->setCursor(Qt::PointingHandCursor);
     btnMin->setStyleSheet(winBtnStyle);
-    connect(btnMin, &QPushButton::clicked, this, &QWidget::showMinimized);
+    connect(btnMin, &QPushButton::clicked, this, [this]() {
+        if (isFullScreen()) showNormal();
+        showMinimized();
+    });
 
     btnMaximize = new QPushButton("□");
     btnMaximize->setFixedSize(36, 30);
@@ -575,7 +578,11 @@ void MainWindow::buildTopBar() {
     btnMaximize->setCursor(Qt::PointingHandCursor);
     btnMaximize->setStyleSheet(winBtnStyle);
     connect(btnMaximize, &QPushButton::clicked, this, [this]() {
+#ifdef Q_OS_MACOS
+        isFullScreen() ? showNormal() : showFullScreen();
+#else
         isMaximized() ? showNormal() : showMaximized();
+#endif
     });
 
     QPushButton* btnClose = new QPushButton("✕");
@@ -606,6 +613,19 @@ void MainWindow::resizeEvent(QResizeEvent *event) {
     positionTopBar();
 }
 
+void MainWindow::showEvent(QShowEvent *event) {
+    QMainWindow::showEvent(event);
+    if (firstShow) {
+        firstShow = false;
+#ifdef Q_OS_MACOS
+        QTimer::singleShot(0, this, &QWidget::showFullScreen);
+#else
+        QTimer::singleShot(0, this, &QWidget::showMaximized);
+#endif
+    }
+    positionTopBar();
+}
+
 void MainWindow::mousePressEvent(QMouseEvent *event) {
     if (event->button() == Qt::LeftButton) {
         const bool inGame = stackedWidget && stackedWidget->currentWidget() == gameWidget;
@@ -622,7 +642,11 @@ void MainWindow::mousePressEvent(QMouseEvent *event) {
 
 void MainWindow::mouseDoubleClickEvent(QMouseEvent *event) {
     if (event->button() == Qt::LeftButton && event->position().y() <= 48.0) {
+#ifdef Q_OS_MACOS
+        isFullScreen() ? showNormal() : showFullScreen();
+#else
         isMaximized() ? showNormal() : showMaximized();
+#endif
         event->accept();
         return;
     }
@@ -632,8 +656,9 @@ void MainWindow::mouseDoubleClickEvent(QMouseEvent *event) {
 void MainWindow::changeEvent(QEvent *event) {
     QMainWindow::changeEvent(event);
     if (event->type() == QEvent::WindowStateChange && btnMaximize) {
-        btnMaximize->setText(isMaximized() ? "❐" : "□");
-        btnMaximize->setToolTip(isMaximized() ? "Восстановить" : "Развернуть");
+        const bool expanded = isMaximized() || isFullScreen();
+        btnMaximize->setText(expanded ? "❐" : "□");
+        btnMaximize->setToolTip(expanded ? "Восстановить" : "Развернуть");
         positionTopBar();
     }
 }

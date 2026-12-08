@@ -9,6 +9,7 @@
 #include <QKeyEvent>
 #include <QMouseEvent>
 #include <QResizeEvent>
+#include <QShowEvent>
 #include <QEvent>
 #include <vector>
 #include <QString>
@@ -33,6 +34,7 @@ protected:
     void keyPressEvent(QKeyEvent *event) override;
     void keyReleaseEvent(QKeyEvent *event) override;
     void resizeEvent(QResizeEvent *event) override;
+    void showEvent(QShowEvent *event) override;
     void mousePressEvent(QMouseEvent *event) override;
     void mouseDoubleClickEvent(QMouseEvent *event) override;
     void changeEvent(QEvent *event) override;
@@ -64,6 +66,7 @@ private:
     QLabel* lobbyNameLabel;
     NetworkManager* netManager;
     bool onlineStarted = false;
+    bool firstShow = true;
     QLabel* charSelectHeaderLabel;
     QMediaPlayer* menuMusic;
     QAudioOutput* menuMusicOutput;
