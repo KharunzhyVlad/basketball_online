@@ -7,9 +7,14 @@
 #include <QMediaPlayer>
 #include <QAudioOutput>
 #include <QKeyEvent>
+#include <QMouseEvent>
+#include <QResizeEvent>
+#include <QEvent>
 #include <vector>
 #include <QString>
+#include <QLineEdit>
 #include "GameSceneWidget.h"
+#include "NetworkManager.h"
 
 struct CharacterStats {
     QString name;
@@ -27,6 +32,10 @@ public:
 protected:
     void keyPressEvent(QKeyEvent *event) override;
     void keyReleaseEvent(QKeyEvent *event) override;
+    void resizeEvent(QResizeEvent *event) override;
+    void mousePressEvent(QMouseEvent *event) override;
+    void mouseDoubleClickEvent(QMouseEvent *event) override;
+    void changeEvent(QEvent *event) override;
 
 private slots:
     void showAboutDialog();
@@ -34,6 +43,9 @@ private slots:
     void showMenu();
     void pickRandomCharacter();
     void onOnlineModeClicked();
+    void onCreateRoom();
+    void onJoinRoom();
+    void onNetMessage(const QJsonObject& msg);
 
 private:
     QStackedWidget* stackedWidget;
@@ -41,6 +53,17 @@ private:
     QWidget* charSelectWidget;
     QWidget* instructionsWidget;
     GameSceneWidget* gameWidget;
+    QWidget* topBar = nullptr;
+    QPushButton* btnMaximize = nullptr;
+    QPushButton* btnMuteMenu = nullptr;
+    QPushButton* btnAbout = nullptr;
+    QWidget* lobbyWidget;
+    QLineEdit* ipEdit;
+    QLineEdit* portEdit;
+    QLabel* lobbyStatusLabel;
+    QLabel* lobbyNameLabel;
+    NetworkManager* netManager;
+    bool onlineStarted = false;
     QLabel* charSelectHeaderLabel;
     QMediaPlayer* menuMusic;
     QAudioOutput* menuMusicOutput;
@@ -54,5 +77,10 @@ private:
     void onModeSelected(int mode);
     void onCharacterSelected(CharacterStats stats);
     void updateBackgrounds();
+    void buildTopBar();
+    void positionTopBar();
+    void buildLobbyPage();
+    void showLobby();
+    void startOnlineGame(const QString& p1, const QString& p2);
 };
 #endif

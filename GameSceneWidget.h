@@ -20,6 +20,7 @@
 #include <vector>
 #include <QPointF>
 #include "CoreLogic.h"
+#include "NetworkManager.h"
 
 class ScoreBoardObserver : public IObserver {
 private:
@@ -38,6 +39,8 @@ public:
     ~GameSceneWidget();
     void setupGame(int mode, const QString& p1Name, const QString& p2Name);
     void releaseControl();
+    void setNetwork(NetworkManager* net);
+    void shutdownNetwork();
     void addObserver(IObserver* observer) override;
     void removeObserver(IObserver* observer) override;
     void notifyScore(int blue, int red) override;
@@ -56,8 +59,25 @@ private slots:
     void updatePhysics();
     void updateMatchTimer();
     void updateCountdown();
+    void sendState();
 
 private:
+    // --- сетевой режим (gameMode == 4) ---
+    NetworkManager* netManager = nullptr;
+    bool netActive = false;
+    QTimer* netTimer = nullptr;
+    std::map<int, bool> remoteKeys;   // ввод удалённого игрока (на хосте)
+    QString lastNetMsg;
+    bool netStarted = false;
+
+    bool isTwoPlayer() const { return gameMode == 2 || gameMode == 4; }
+    bool isNetHost() const { return gameMode == 4 && netManager && netManager->isServer(); }
+    bool isNetClient() const { return gameMode == 4 && netManager && !netManager->isServer(); }
+    static int normalizeKey(QKeyEvent* event);
+    void sendInput(int key, bool pressed);
+    void onNetMessage(const QJsonObject& msg);
+    void applyState(const QJsonObject& st);
+
     QGraphicsView* view;
     QGraphicsScene* scene;
     QGraphicsEllipseItem* ballItem;

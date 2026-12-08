@@ -2,14 +2,37 @@
 #include <QVBoxLayout>
 #include <QHBoxLayout>
 #include <QGridLayout>
-#include <QMenu>
-#include <QMenuBar>
-#include <QMessageBox>
+#include <QDialog>
+#include <QFrame>
+#include <QWindow>
 #include <QCoreApplication>
+#include <QNetworkInterface>
+#include <QHostAddress>
+#include <QJsonObject>
+
+namespace {
+class FramelessDialog : public QDialog {
+public:
+    explicit FramelessDialog(QWidget* parent = nullptr)
+        : QDialog(parent, Qt::Dialog | Qt::FramelessWindowHint) {
+        setAttribute(Qt::WA_TranslucentBackground);
+        setModal(true);
+    }
+protected:
+    void mousePressEvent(QMouseEvent* event) override {
+        if (event->button() == Qt::LeftButton && windowHandle()) {
+            windowHandle()->startSystemMove();
+            event->accept();
+            return;
+        }
+        QDialog::mousePressEvent(event);
+    }
+};
+}
 
 MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
-    QMenu* appMenu = menuBar()->addMenu("О программе");
-    appMenu->addAction("Разработчик", this, &MainWindow::showAboutDialog);
+    setWindowTitle("BSU BASKETBALL");
+    setWindowFlags(Qt::Window | Qt::FramelessWindowHint | Qt::WindowMinimizeButtonHint);
 
     stackedWidget = new QStackedWidget(this);
     setCentralWidget(stackedWidget);
@@ -26,7 +49,8 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     menuWidget = new QWidget();
     menuWidget->setObjectName("menuWidget");
     QVBoxLayout* menuLayout = new QVBoxLayout(menuWidget);
-    menuLayout->setAlignment(Qt::AlignCenter);
+    menuLayout->setContentsMargins(28, 24, 28, 22);
+    menuLayout->addStretch();
 
     QLabel* titleLabel = new QLabel("BSU BASKETBALL");
     titleLabel->setStyleSheet("color: #ff6d00; font-size: 52px; font-weight: bold; background-color: rgba(0,0,0,140); padding: 14px 28px; border-radius: 14px; margin-bottom: 18px;");
@@ -63,9 +87,9 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
 
     QHBoxLayout* bottomMenuLayout = new QHBoxLayout();
 
-    QPushButton* btnMuteMenu = new QPushButton("🔊 ЗВУК: ВКЛ");
+    btnMuteMenu = new QPushButton("🔊 ЗВУК: ВКЛ");
     btnMuteMenu->setStyleSheet("QPushButton { background-color: rgba(0,0,0,180); color: white; font-size: 16px; border-radius: 10px; padding: 12px 20px; border: 2px solid #555; } QPushButton:hover { border-color: #ff6d00; }");
-    connect(btnMuteMenu, &QPushButton::clicked, [this, btnMuteMenu]() {
+    connect(btnMuteMenu, &QPushButton::clicked, [this]() {
         bool isMuted = menuMusicOutput->isMuted();
         menuMusicOutput->setMuted(!isMuted);
         btnMuteMenu->setText(!isMuted ? "🔇 ЗВУК: ВЫКЛ" : "🔊 ЗВУК: ВКЛ");
@@ -73,6 +97,12 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
 
     bottomMenuLayout->addWidget(btnMuteMenu);
     bottomMenuLayout->addStretch();
+
+    btnAbout = new QPushButton("ℹ  О ПРОГРАММЕ");
+    btnAbout->setStyleSheet(btnMuteMenu->styleSheet());
+    connect(btnAbout, &QPushButton::clicked, this, &MainWindow::showAboutDialog);
+    bottomMenuLayout->addWidget(btnAbout);
+    menuLayout->addStretch();
     menuLayout->addLayout(bottomMenuLayout);
 
     charSelectWidget = new QWidget();
@@ -94,6 +124,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     topCharLayout->addStretch();
     topCharLayout->addWidget(charSelectHeaderLabel);
     topCharLayout->addStretch();
+    topCharLayout->addSpacing(120);
     charLayout->addLayout(topCharLayout);
 
     allCharacters = {
@@ -160,12 +191,33 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     gameWidget = new GameSceneWidget();
     connect(gameWidget, &GameSceneWidget::backToMenuRequested, this, &MainWindow::showMenu);
 
+    netManager = new NetworkManager(this);
+    connect(netManager, &NetworkManager::messageReceived, this, &MainWindow::onNetMessage);
+    connect(netManager, &NetworkManager::clientConnected, this, [this]() {
+        lobbyStatusLabel->setText("Соперник подключился. Запуск матча...");
+    });
+    connect(netManager, &NetworkManager::connectedToHost, this, [this]() {
+        lobbyStatusLabel->setText("Подключено. Ожидание старта от хоста...");
+        QJsonObject hello;
+        hello["type"] = "HELLO";
+        hello["name"] = selectedP1.name;
+        netManager->sendJson(hello);
+    });
+    connect(netManager, &NetworkManager::errorOccurred, this, [this](const QString& err) {
+        if (!onlineStarted && stackedWidget->currentWidget() == lobbyWidget)
+            lobbyStatusLabel->setText("Ошибка сети: " + err);
+    });
+    buildLobbyPage();
+
     stackedWidget->addWidget(menuWidget);
     stackedWidget->addWidget(charSelectWidget);
     stackedWidget->addWidget(gameWidget);
     stackedWidget->addWidget(instructionsWidget);
+    stackedWidget->addWidget(lobbyWidget);
 
     updateBackgrounds();
+    buildTopBar();
+    positionTopBar();
 }
 
 MainWindow::~MainWindow() {}
@@ -212,11 +264,206 @@ QPushButton* MainWindow::createPlayerCard(const QString& imgPath, const QString&
 }
 
 void MainWindow::showAboutDialog() {
-    QMessageBox::about(this, "О программе", "<h2 style='color: #ff6d00;'>BSU BASKETBALL</h2><p><b>Разработал:</b> Хорунжий Владислав Андреевич<br>ФПМИ<br>1 курс 6 группа</p>");
+    FramelessDialog dlg(this);
+    dlg.setWindowTitle("О программе");
+    dlg.setFixedSize(560, 490);
+
+    QVBoxLayout* outer = new QVBoxLayout(&dlg);
+    outer->setContentsMargins(0, 0, 0, 0);
+
+    QFrame* card = new QFrame(&dlg);
+    card->setObjectName("aboutCard");
+    card->setStyleSheet("QFrame#aboutCard { background-color: #15151a; border: 3px solid #ff6d00; border-radius: 16px; }");
+    outer->addWidget(card);
+
+    QVBoxLayout* lay = new QVBoxLayout(card);
+    lay->setContentsMargins(24, 14, 16, 22);
+    lay->setSpacing(6);
+
+    QHBoxLayout* topRow = new QHBoxLayout();
+    topRow->addStretch();
+    QPushButton* btnTopClose = new QPushButton("✕");
+    btnTopClose->setFixedSize(34, 28);
+    btnTopClose->setToolTip("Закрыть");
+    btnTopClose->setCursor(Qt::PointingHandCursor);
+    btnTopClose->setFocusPolicy(Qt::NoFocus);
+    btnTopClose->setStyleSheet("QPushButton { background-color: rgba(15, 15, 20, 175); color: #eaeaea; font-size: 15px; font-weight: bold; border: 1px solid rgba(255, 255, 255, 50); border-radius: 8px; } QPushButton:hover { background-color: #d32f2f; color: white; border-color: #ff5252; }");
+    connect(btnTopClose, &QPushButton::clicked, &dlg, &QDialog::accept);
+    topRow->addWidget(btnTopClose);
+    lay->addLayout(topRow);
+
+    QLabel* ball = new QLabel("🏀");
+    ball->setAlignment(Qt::AlignCenter);
+    ball->setStyleSheet("font-size: 52px; background: transparent;");
+
+    QLabel* title = new QLabel("BSU BASKETBALL");
+    title->setAlignment(Qt::AlignCenter);
+    title->setStyleSheet("color: #ff6d00; font-family: 'Impact', 'Arial Black', sans-serif; font-size: 44px; letter-spacing: 4px; background: transparent;");
+
+    QLabel* version = new QLabel("версия 1.0  •  Qt 6  •  C++17");
+    version->setAlignment(Qt::AlignCenter);
+    version->setStyleSheet("color: #8a8a93; font-size: 13px; background: transparent;");
+
+    QFrame* line = new QFrame();
+    line->setFixedHeight(2);
+    line->setStyleSheet("background-color: #ff6d00; border: none; margin: 8px 40px;");
+
+    QLabel* devHeader = new QLabel("РАЗРАБОТАЛИ");
+    devHeader->setAlignment(Qt::AlignCenter);
+    devHeader->setStyleSheet("color: #00e5ff; font-size: 14px; font-weight: bold; letter-spacing: 3px; background: transparent;");
+
+    QLabel* devs = new QLabel("Скрипко Максим Денисович<br>Хорунжий Владислав Андреевич");
+    devs->setAlignment(Qt::AlignCenter);
+    devs->setStyleSheet("color: white; font-size: 20px; font-weight: bold; background: transparent;");
+
+    QLabel* uni = new QLabel("ФПМИ БГУ  •  2 курс  •  6 группа");
+    uni->setAlignment(Qt::AlignCenter);
+    uni->setStyleSheet("color: #bdbdc7; font-size: 15px; background: transparent; margin-top: 6px;");
+
+    QPushButton* close = new QPushButton("ЗАКРЫТЬ");
+    close->setCursor(Qt::PointingHandCursor);
+    close->setStyleSheet("QPushButton { background-color: #e65100; color: white; font-size: 16px; font-weight: bold; border-radius: 10px; border: 3px solid #b23c00; min-width: 200px; min-height: 40px; } QPushButton:hover { background-color: #ff6d00; }");
+    connect(close, &QPushButton::clicked, &dlg, &QDialog::accept);
+
+    lay->addWidget(ball);
+    lay->addWidget(title);
+    lay->addWidget(version);
+    lay->addWidget(line);
+    lay->addWidget(devHeader);
+    lay->addWidget(devs);
+    lay->addWidget(uni);
+    lay->addStretch();
+    lay->addWidget(close, 0, Qt::AlignCenter);
+    dlg.exec();
 }
 
 void MainWindow::onOnlineModeClicked() {
-    QMessageBox::information(this, "Онлайн 1 на 1", "Сетевое лобби подключается напарником в ветке network-ui.");
+    pendingGameMode = 4;
+    selectingPlayerTwo = false;
+    charSelectHeaderLabel->setText("ОНЛАЙН: ВЫБЕРИТЕ ВАШЕГО ИГРОКА");
+    charSelectHeaderLabel->setStyleSheet("color: #00e5ff; font-size: 20px; font-weight: bold; background-color: rgba(0,0,0,180); padding: 6px 18px; border-radius: 8px;");
+    stackedWidget->setCurrentIndex(1);
+}
+
+void MainWindow::buildLobbyPage() {
+    lobbyWidget = new QWidget();
+    lobbyWidget->setObjectName("lobbyWidget");
+    QVBoxLayout* lay = new QVBoxLayout(lobbyWidget);
+    lay->setAlignment(Qt::AlignCenter);
+
+    QLabel* title = new QLabel("ОНЛАЙН 1 НА 1");
+    title->setStyleSheet("color: #ff6d00; font-size: 40px; font-weight: bold; background-color: rgba(0,0,0,170); padding: 10px 26px; border-radius: 12px;");
+    title->setAlignment(Qt::AlignCenter);
+
+    lobbyNameLabel = new QLabel();
+    lobbyNameLabel->setAlignment(Qt::AlignCenter);
+    lobbyNameLabel->setStyleSheet("color: #00e5ff; font-size: 18px; font-weight: bold; background-color: rgba(0,0,0,170); padding: 6px 16px; border-radius: 8px;");
+
+    const QString fieldStyle = "QLineEdit { background: rgba(20,20,25,230); color: white; font-size: 18px; border: 2px solid #ff6d00; border-radius: 8px; padding: 8px; min-width: 300px; max-width: 360px; }";
+    ipEdit = new QLineEdit();
+    ipEdit->setPlaceholderText("IP / домен хоста (BASKET_HOST_IP)");
+    ipEdit->setStyleSheet(fieldStyle);
+    portEdit = new QLineEdit();
+    portEdit->setPlaceholderText("Порт (BASKET_HOST_PORT)");
+    portEdit->setStyleSheet(fieldStyle);
+
+    const QString btnStyle = "QPushButton { background-color: #e65100; color: white; font-size: 19px; font-weight: bold; border-radius: 12px; border: 3px solid #b23c00; min-width: 340px; min-height: 48px; margin: 5px; } QPushButton:hover { background-color: #ff6d00; } QPushButton:disabled { background-color: #555; border-color: #333; }";
+    QPushButton* btnCreate = new QPushButton("СОЗДАТЬ КОМНАТУ (ХОСТ)");
+    btnCreate->setStyleSheet(btnStyle);
+    connect(btnCreate, &QPushButton::clicked, this, &MainWindow::onCreateRoom);
+    QPushButton* btnJoin = new QPushButton("ПОДКЛЮЧИТЬСЯ");
+    btnJoin->setStyleSheet(btnStyle);
+    connect(btnJoin, &QPushButton::clicked, this, &MainWindow::onJoinRoom);
+
+    lobbyStatusLabel = new QLabel();
+    lobbyStatusLabel->setAlignment(Qt::AlignCenter);
+    lobbyStatusLabel->setWordWrap(true);
+    lobbyStatusLabel->setStyleSheet("color: white; font-size: 16px; background-color: rgba(0,0,0,170); padding: 10px 18px; border-radius: 8px; max-width: 640px;");
+
+    QPushButton* btnBack = new QPushButton("◀ НАЗАД В МЕНЮ");
+    btnBack->setStyleSheet("QPushButton { background-color: #444; color: white; font-size: 16px; border-radius: 8px; min-height: 40px; min-width: 200px; margin-top: 10px; } QPushButton:hover { background-color: #666; }");
+    connect(btnBack, &QPushButton::clicked, this, &MainWindow::showMenu);
+
+    lay->addWidget(title, 0, Qt::AlignCenter);
+    lay->addWidget(lobbyNameLabel, 0, Qt::AlignCenter);
+    lay->addSpacing(12);
+    lay->addWidget(ipEdit, 0, Qt::AlignCenter);
+    lay->addWidget(portEdit, 0, Qt::AlignCenter);
+    lay->addWidget(btnCreate, 0, Qt::AlignCenter);
+    lay->addWidget(btnJoin, 0, Qt::AlignCenter);
+    lay->addWidget(lobbyStatusLabel, 0, Qt::AlignCenter);
+    lay->addWidget(btnBack, 0, Qt::AlignCenter);
+
+    lobbyWidget->setStyleSheet("QWidget#lobbyWidget { border-image: url(:/menu_bg.jpg) 0 0 0 0 stretch stretch; }");
+}
+
+void MainWindow::showLobby() {
+    onlineStarted = false;
+    netManager->disconnectAll();
+    lobbyNameLabel->setText("Ваш игрок: " + selectedP1.name);
+    ipEdit->setText(EnvConfig::getHostIp());
+    portEdit->setText(QString::number(EnvConfig::getHostPort()));
+
+    QStringList ips;
+    for (const QHostAddress& a : QNetworkInterface::allAddresses()) {
+        if (a.protocol() == QAbstractSocket::IPv4Protocol && !a.isLoopback())
+            ips << a.toString();
+    }
+    lobbyStatusLabel->setText("Хост: нажмите «Создать комнату» и сообщите сопернику свой IP"
+                              + (ips.isEmpty() ? QString() : " (" + ips.join(", ") + ")")
+                              + " и порт.\nКлиент: введите IP и порт хоста и нажмите «Подключиться».");
+    stackedWidget->setCurrentWidget(lobbyWidget);
+}
+
+void MainWindow::onCreateRoom() {
+    bool ok = false;
+    int port = portEdit->text().toInt(&ok);
+    if (!ok || port < 1 || port > 65535) {
+        lobbyStatusLabel->setText("Некорректный порт (1–65535).");
+        return;
+    }
+    onlineStarted = false;
+    if (netManager->startServer(static_cast<quint16>(port))) {
+        lobbyStatusLabel->setText(QString("Комната создана на порту %1. Ожидание соперника...").arg(port));
+    }
+}
+
+void MainWindow::onJoinRoom() {
+    bool ok = false;
+    int port = portEdit->text().toInt(&ok);
+    const QString host = ipEdit->text().trimmed();
+    if (host.isEmpty() || !ok || port < 1 || port > 65535) {
+        lobbyStatusLabel->setText("Введите корректные IP/домен и порт.");
+        return;
+    }
+    onlineStarted = false;
+    lobbyStatusLabel->setText(QString("Подключение к %1:%2 ...").arg(host).arg(port));
+    netManager->connectToServer(host, static_cast<quint16>(port));
+}
+
+void MainWindow::onNetMessage(const QJsonObject& msg) {
+    if (onlineStarted) return;
+    const QString type = msg["type"].toString();
+    if (type == "HELLO" && netManager->isServer()) {
+        // Хост получил имя клиента: рассылаем START и запускаем матч
+        const QString remoteName = msg["name"].toString("Соперник");
+        QJsonObject start;
+        start["type"] = "START";
+        start["p1"] = selectedP1.name;
+        start["p2"] = remoteName;
+        netManager->sendJson(start);
+        startOnlineGame(selectedP1.name, remoteName);
+    } else if (type == "START" && !netManager->isServer()) {
+        startOnlineGame(msg["p1"].toString(), msg["p2"].toString());
+    }
+}
+
+void MainWindow::startOnlineGame(const QString& p1, const QString& p2) {
+    onlineStarted = true;
+    if (menuMusic) menuMusic->stop();
+    gameWidget->setNetwork(netManager);
+    stackedWidget->setCurrentWidget(gameWidget);
+    gameWidget->setupGame(4, p1, p2);
 }
 
 void MainWindow::onModeSelected(int mode) {
@@ -243,6 +490,11 @@ void MainWindow::pickRandomCharacter() {
 }
 
 void MainWindow::onCharacterSelected(CharacterStats stats) {
+    if (pendingGameMode == 4) {
+        selectedP1 = stats;
+        showLobby();
+        return;
+    }
     if (pendingGameMode == 2 && !selectingPlayerTwo) {
         selectedP1 = stats;
         selectingPlayerTwo = true;
@@ -268,7 +520,9 @@ void MainWindow::onCharacterSelected(CharacterStats stats) {
 
 void MainWindow::showMenu() {
     selectingPlayerTwo = false;
-    if (gameWidget) gameWidget->releaseControl();
+    onlineStarted = false;
+    if (gameWidget) { gameWidget->releaseControl(); gameWidget->shutdownNetwork(); }
+    else if (netManager) netManager->disconnectAll();
     if (menuMusic && menuMusic->playbackState() != QMediaPlayer::PlayingState) menuMusic->play();
     stackedWidget->setCurrentIndex(0);
 }
@@ -293,4 +547,93 @@ void MainWindow::keyReleaseEvent(QKeyEvent *event) {
         return;
     }
     QMainWindow::keyReleaseEvent(event);
+}
+
+void MainWindow::buildTopBar() {
+    topBar = new QWidget(this);
+    topBar->setAttribute(Qt::WA_TranslucentBackground);
+
+    QHBoxLayout* topLayout = new QHBoxLayout(topBar);
+    topLayout->setContentsMargins(0, 0, 0, 0);
+    topLayout->setSpacing(6);
+
+    const QString winBtnStyle = "QPushButton { background-color: rgba(15, 15, 20, 175); color: #eaeaea; font-size: 15px; font-weight: bold; border: 1px solid rgba(255, 255, 255, 50); border-radius: 8px; } QPushButton:hover { background-color: #ff6d00; color: white; border-color: #ff6d00; }";
+    const QString closeBtnStyle = "QPushButton { background-color: rgba(15, 15, 20, 175); color: #eaeaea; font-size: 15px; font-weight: bold; border: 1px solid rgba(255, 255, 255, 50); border-radius: 8px; } QPushButton:hover { background-color: #d32f2f; color: white; border-color: #ff5252; }";
+
+    QPushButton* btnMin = new QPushButton("—");
+    btnMin->setFixedSize(36, 30);
+    btnMin->setToolTip("Свернуть");
+    btnMin->setFocusPolicy(Qt::NoFocus);
+    btnMin->setCursor(Qt::PointingHandCursor);
+    btnMin->setStyleSheet(winBtnStyle);
+    connect(btnMin, &QPushButton::clicked, this, &QWidget::showMinimized);
+
+    btnMaximize = new QPushButton("□");
+    btnMaximize->setFixedSize(36, 30);
+    btnMaximize->setToolTip("Развернуть");
+    btnMaximize->setFocusPolicy(Qt::NoFocus);
+    btnMaximize->setCursor(Qt::PointingHandCursor);
+    btnMaximize->setStyleSheet(winBtnStyle);
+    connect(btnMaximize, &QPushButton::clicked, this, [this]() {
+        isMaximized() ? showNormal() : showMaximized();
+    });
+
+    QPushButton* btnClose = new QPushButton("✕");
+    btnClose->setFixedSize(36, 30);
+    btnClose->setToolTip("Закрыть");
+    btnClose->setFocusPolicy(Qt::NoFocus);
+    btnClose->setCursor(Qt::PointingHandCursor);
+    btnClose->setStyleSheet(closeBtnStyle);
+    connect(btnClose, &QPushButton::clicked, this, &QWidget::close);
+
+    topLayout->addWidget(btnMin);
+    topLayout->addWidget(btnMaximize);
+    topLayout->addWidget(btnClose);
+
+    topBar->adjustSize();
+    topBar->raise();
+}
+
+void MainWindow::positionTopBar() {
+    if (!topBar) return;
+    topBar->adjustSize();
+    topBar->move(width() - topBar->width() - 14, 10);
+    topBar->raise();
+}
+
+void MainWindow::resizeEvent(QResizeEvent *event) {
+    QMainWindow::resizeEvent(event);
+    positionTopBar();
+}
+
+void MainWindow::mousePressEvent(QMouseEvent *event) {
+    if (event->button() == Qt::LeftButton) {
+        const bool inGame = stackedWidget && stackedWidget->currentWidget() == gameWidget;
+        if (!inGame || event->position().y() <= 48.0) {
+            if (QWindow* wh = windowHandle()) {
+                wh->startSystemMove();
+                event->accept();
+                return;
+            }
+        }
+    }
+    QMainWindow::mousePressEvent(event);
+}
+
+void MainWindow::mouseDoubleClickEvent(QMouseEvent *event) {
+    if (event->button() == Qt::LeftButton && event->position().y() <= 48.0) {
+        isMaximized() ? showNormal() : showMaximized();
+        event->accept();
+        return;
+    }
+    QMainWindow::mouseDoubleClickEvent(event);
+}
+
+void MainWindow::changeEvent(QEvent *event) {
+    QMainWindow::changeEvent(event);
+    if (event->type() == QEvent::WindowStateChange && btnMaximize) {
+        btnMaximize->setText(isMaximized() ? "❐" : "□");
+        btnMaximize->setToolTip(isMaximized() ? "Восстановить" : "Развернуть");
+        positionTopBar();
+    }
 }
