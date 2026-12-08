@@ -9,6 +9,17 @@
 #include <QNetworkInterface>
 #include <QHostAddress>
 #include <QJsonObject>
+#include <QTimer>
+#include <QCursor>
+
+#ifdef Q_OS_WIN
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#include <windowsx.h>
+#include <dwmapi.h>
+#endif
 
 namespace {
 class FramelessDialog : public QDialog {
@@ -32,7 +43,8 @@ protected:
 
 MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     setWindowTitle("BSU BASKETBALL");
-    setWindowFlags(Qt::Window | Qt::FramelessWindowHint | Qt::WindowMinimizeButtonHint);
+    setWindowFlags(Qt::Window | Qt::FramelessWindowHint | Qt::WindowMinimizeButtonHint | Qt::WindowMaximizeButtonHint);
+    setMinimumSize(960, 600);
 
     stackedWidget = new QStackedWidget(this);
     setCentralWidget(stackedWidget);
@@ -534,6 +546,11 @@ void MainWindow::updateBackgrounds() {
 }
 
 void MainWindow::keyPressEvent(QKeyEvent *event) {
+    if (event->key() == Qt::Key_F11) {
+        toggleFullScreen();
+        event->accept();
+        return;
+    }
     if (stackedWidget && stackedWidget->currentIndex() == 2 && gameWidget) {
         QCoreApplication::sendEvent(gameWidget, event);
         return;
@@ -566,17 +583,15 @@ void MainWindow::buildTopBar() {
     btnMin->setFocusPolicy(Qt::NoFocus);
     btnMin->setCursor(Qt::PointingHandCursor);
     btnMin->setStyleSheet(winBtnStyle);
-    connect(btnMin, &QPushButton::clicked, this, &QWidget::showMinimized);
+    connect(btnMin, &QPushButton::clicked, this, &MainWindow::onMinimizeClicked);
 
     btnMaximize = new QPushButton("□");
     btnMaximize->setFixedSize(36, 30);
-    btnMaximize->setToolTip("Развернуть");
+    btnMaximize->setToolTip("Во весь экран (F11)");
     btnMaximize->setFocusPolicy(Qt::NoFocus);
     btnMaximize->setCursor(Qt::PointingHandCursor);
     btnMaximize->setStyleSheet(winBtnStyle);
-    connect(btnMaximize, &QPushButton::clicked, this, [this]() {
-        isMaximized() ? showNormal() : showMaximized();
-    });
+    connect(btnMaximize, &QPushButton::clicked, this, &MainWindow::toggleFullScreen);
 
     QPushButton* btnClose = new QPushButton("✕");
     btnClose->setFixedSize(36, 30);
@@ -601,6 +616,120 @@ void MainWindow::positionTopBar() {
     topBar->raise();
 }
 
+void MainWindow::showEvent(QShowEvent *event) {
+    QMainWindow::showEvent(event);
+    if (!win32StyleInitialized) {
+        win32StyleInitialized = true;
+        applyWin32WindowStyle(isFullScreen());
+    }
+    positionTopBar();
+}
+
+void MainWindow::applyWin32WindowStyle(bool fullScreen) {
+#ifdef Q_OS_WIN
+    HWND hwnd = reinterpret_cast<HWND>(winId());
+    if (!hwnd) return;
+    LONG_PTR style = GetWindowLongPtrW(hwnd, GWL_STYLE);
+    if (fullScreen) {
+        style &= ~(WS_THICKFRAME | WS_CAPTION | WS_MAXIMIZEBOX);
+        style |= (WS_POPUP | WS_SYSMENU | WS_MINIMIZEBOX | WS_CLIPCHILDREN | WS_CLIPSIBLINGS);
+        SetWindowLongPtrW(hwnd, GWL_STYLE, style);
+        const MARGINS margins = {0, 0, 0, 0};
+        DwmExtendFrameIntoClientArea(hwnd, &margins);
+    } else {
+        style |= (WS_POPUP | WS_THICKFRAME | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_MAXIMIZEBOX | WS_CLIPCHILDREN | WS_CLIPSIBLINGS);
+        SetWindowLongPtrW(hwnd, GWL_STYLE, style);
+        const MARGINS margins = {1, 1, 1, 1};
+        DwmExtendFrameIntoClientArea(hwnd, &margins);
+    }
+    SetWindowPos(hwnd, nullptr, 0, 0, 0, 0,
+                 SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+#else
+    Q_UNUSED(fullScreen);
+#endif
+}
+
+void MainWindow::toggleFullScreen() {
+    if (isFullScreen() || isMaximized()) {
+        showNormal();
+        applyWin32WindowStyle(false);
+        QTimer::singleShot(0, this, [this]() {
+            if (!isFullScreen()) applyWin32WindowStyle(false);
+            positionTopBar();
+        });
+    } else {
+        applyWin32WindowStyle(true);
+        showFullScreen();
+        positionTopBar();
+    }
+}
+
+void MainWindow::onMinimizeClicked() {
+#ifdef Q_OS_WIN
+    if (isFullScreen()) {
+        if (HWND hwnd = reinterpret_cast<HWND>(winId())) {
+            LONG_PTR style = GetWindowLongPtrW(hwnd, GWL_STYLE);
+            SetWindowLongPtrW(hwnd, GWL_STYLE, style | WS_CAPTION | WS_MINIMIZEBOX);
+        }
+    }
+#endif
+    showMinimized();
+}
+
+bool MainWindow::nativeEvent(const QByteArray &eventType, void *message, qintptr *result) {
+#ifdef Q_OS_WIN
+    if (eventType == "windows_generic_MSG") {
+        MSG* msg = static_cast<MSG*>(message);
+        if (msg->message == WM_NCCALCSIZE) {
+            if (msg->wParam == TRUE && IsZoomed(msg->hwnd) && !isFullScreen()) {
+                NCCALCSIZE_PARAMS* params = reinterpret_cast<NCCALCSIZE_PARAMS*>(msg->lParam);
+                HMONITOR mon = MonitorFromWindow(msg->hwnd, MONITOR_DEFAULTTONEAREST);
+                MONITORINFO mi{};
+                mi.cbSize = sizeof(mi);
+                if (GetMonitorInfoW(mon, &mi)) {
+                    params->rgrc[0] = mi.rcWork;
+                }
+            }
+            *result = 0;
+            return true;
+        }
+        if (msg->message == WM_NCHITTEST) {
+            if (isFullScreen() || isMaximized()) {
+                return QMainWindow::nativeEvent(eventType, message, result);
+            }
+            if (topBar && topBar->geometry().contains(mapFromGlobal(QCursor::pos()))) {
+                return QMainWindow::nativeEvent(eventType, message, result);
+            }
+            RECT winRect{};
+            if (GetWindowRect(msg->hwnd, &winRect)) {
+                const long x = GET_X_LPARAM(msg->lParam);
+                const long y = GET_Y_LPARAM(msg->lParam);
+                const int border = GetSystemMetrics(SM_CXSIZEFRAME) + GetSystemMetrics(SM_CXPADDEDBORDER);
+
+                const bool onLeft   = (x >= winRect.left   && x < winRect.left + border);
+                const bool onRight  = (x <  winRect.right  && x >= winRect.right - border);
+                const bool onTop    = (y >= winRect.top    && y < winRect.top + border);
+                const bool onBottom = (y <  winRect.bottom && y >= winRect.bottom - border);
+
+                if (onTop && onLeft)     { *result = HTTOPLEFT;     return true; }
+                if (onTop && onRight)    { *result = HTTOPRIGHT;    return true; }
+                if (onBottom && onLeft)  { *result = HTBOTTOMLEFT;  return true; }
+                if (onBottom && onRight) { *result = HTBOTTOMRIGHT; return true; }
+                if (onLeft)              { *result = HTLEFT;        return true; }
+                if (onRight)             { *result = HTRIGHT;       return true; }
+                if (onTop)               { *result = HTTOP;         return true; }
+                if (onBottom)            { *result = HTBOTTOM;      return true; }
+            }
+        }
+    }
+#else
+    Q_UNUSED(eventType);
+    Q_UNUSED(message);
+    Q_UNUSED(result);
+#endif
+    return QMainWindow::nativeEvent(eventType, message, result);
+}
+
 void MainWindow::resizeEvent(QResizeEvent *event) {
     QMainWindow::resizeEvent(event);
     positionTopBar();
@@ -608,6 +737,24 @@ void MainWindow::resizeEvent(QResizeEvent *event) {
 
 void MainWindow::mousePressEvent(QMouseEvent *event) {
     if (event->button() == Qt::LeftButton) {
+        if (isFullScreen() || isMaximized()) {
+            QMainWindow::mousePressEvent(event);
+            return;
+        }
+#ifndef Q_OS_WIN
+        const QPointF p = event->position();
+        const int b = 8;
+        Qt::Edges edges;
+        if (p.x() <= b) edges |= Qt::LeftEdge;
+        else if (p.x() >= width() - b) edges |= Qt::RightEdge;
+        if (p.y() <= b) edges |= Qt::TopEdge;
+        else if (p.y() >= height() - b) edges |= Qt::BottomEdge;
+        if (edges && windowHandle()) {
+            windowHandle()->startSystemResize(edges);
+            event->accept();
+            return;
+        }
+#endif
         const bool inGame = stackedWidget && stackedWidget->currentWidget() == gameWidget;
         if (!inGame || event->position().y() <= 48.0) {
             if (QWindow* wh = windowHandle()) {
@@ -622,7 +769,7 @@ void MainWindow::mousePressEvent(QMouseEvent *event) {
 
 void MainWindow::mouseDoubleClickEvent(QMouseEvent *event) {
     if (event->button() == Qt::LeftButton && event->position().y() <= 48.0) {
-        isMaximized() ? showNormal() : showMaximized();
+        toggleFullScreen();
         event->accept();
         return;
     }
@@ -631,9 +778,15 @@ void MainWindow::mouseDoubleClickEvent(QMouseEvent *event) {
 
 void MainWindow::changeEvent(QEvent *event) {
     QMainWindow::changeEvent(event);
-    if (event->type() == QEvent::WindowStateChange && btnMaximize) {
-        btnMaximize->setText(isMaximized() ? "❐" : "□");
-        btnMaximize->setToolTip(isMaximized() ? "Восстановить" : "Развернуть");
+    if (event->type() == QEvent::WindowStateChange) {
+        const bool full = isFullScreen() || isMaximized();
+        if (btnMaximize) {
+            btnMaximize->setText(full ? "❐" : "□");
+            btnMaximize->setToolTip(full ? "Оконный режим (F11)" : "Во весь экран (F11)");
+        }
+        if (!isMinimized() && isFullScreen()) {
+            applyWin32WindowStyle(true);
+        }
         positionTopBar();
     }
 }

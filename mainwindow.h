@@ -9,6 +9,7 @@
 #include <QKeyEvent>
 #include <QMouseEvent>
 #include <QResizeEvent>
+#include <QShowEvent>
 #include <QEvent>
 #include <vector>
 #include <QString>
@@ -33,9 +34,11 @@ protected:
     void keyPressEvent(QKeyEvent *event) override;
     void keyReleaseEvent(QKeyEvent *event) override;
     void resizeEvent(QResizeEvent *event) override;
+    void showEvent(QShowEvent *event) override;
     void mousePressEvent(QMouseEvent *event) override;
     void mouseDoubleClickEvent(QMouseEvent *event) override;
     void changeEvent(QEvent *event) override;
+    bool nativeEvent(const QByteArray &eventType, void *message, qintptr *result) override;
 
 private slots:
     void showAboutDialog();
@@ -46,6 +49,8 @@ private slots:
     void onCreateRoom();
     void onJoinRoom();
     void onNetMessage(const QJsonObject& msg);
+    void toggleFullScreen();
+    void onMinimizeClicked();
 
 private:
     QStackedWidget* stackedWidget;
@@ -57,6 +62,7 @@ private:
     QPushButton* btnMaximize = nullptr;
     QPushButton* btnMuteMenu = nullptr;
     QPushButton* btnAbout = nullptr;
+    bool win32StyleInitialized = false;
     QWidget* lobbyWidget;
     QLineEdit* ipEdit;
     QLineEdit* portEdit;
@@ -79,6 +85,7 @@ private:
     void updateBackgrounds();
     void buildTopBar();
     void positionTopBar();
+    void applyWin32WindowStyle(bool fullScreen);
     void buildLobbyPage();
     void showLobby();
     void startOnlineGame(const QString& p1, const QString& p2);
