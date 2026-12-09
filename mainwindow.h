@@ -70,6 +70,7 @@ private:
     QLabel* lobbyNameLabel;
     NetworkManager* netManager;
     bool onlineStarted = false;
+    bool firstShow = true;
     QLabel* charSelectHeaderLabel;
     QMediaPlayer* menuMusic;
     QAudioOutput* menuMusicOutput;

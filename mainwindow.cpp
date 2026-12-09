@@ -5,6 +5,7 @@
 #include <QDialog>
 #include <QFrame>
 #include <QWindow>
+#include <QTimer>
 #include <QCoreApplication>
 #include <QNetworkInterface>
 #include <QHostAddress>
@@ -325,7 +326,7 @@ void MainWindow::showAboutDialog() {
     devHeader->setAlignment(Qt::AlignCenter);
     devHeader->setStyleSheet("color: #00e5ff; font-size: 14px; font-weight: bold; letter-spacing: 3px; background: transparent;");
 
-    QLabel* devs = new QLabel("Скрипко Максим Денисович<br>Хорунжий Владислав Андреевич");
+    QLabel* devs = new QLabel("Хорунжий Владислав Андреевич<br>Скрипко Максим Денисович");
     devs->setAlignment(Qt::AlignCenter);
     devs->setStyleSheet("color: white; font-size: 20px; font-weight: bold; background: transparent;");
 
@@ -678,6 +679,12 @@ void MainWindow::showEvent(QShowEvent *event) {
     if (!win32StyleInitialized) {
         win32StyleInitialized = true;
         applyWin32WindowStyle(isFullScreen());
+    }
+    if (firstShow) {
+        firstShow = false;
+#ifdef Q_OS_MACOS
+        QTimer::singleShot(0, this, &QWidget::showFullScreen);
+#endif
     }
     positionTopBar();
 }
