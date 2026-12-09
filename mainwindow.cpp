@@ -194,10 +194,11 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     instText->setAlignment(Qt::AlignCenter);
 
     QPushButton* btnBackFromInst = new QPushButton("◀ НАЗАД В МЕНЮ");
-    btnBackFromInst->setStyleSheet("QPushButton { background-color: #444; color: white; font-size: 18px; border-radius: 8px; min-height: 46px; min-width: 200px; margin-top: 15px;} QPushButton:hover { background-color: #666; }");
+    btnBackFromInst->setStyleSheet("QPushButton { background-color: #444; color: white; font-size: 18px; border-radius: 8px; min-height: 46px; min-width: 200px; } QPushButton:hover { background-color: #666; }");
     connect(btnBackFromInst, &QPushButton::clicked, this, &MainWindow::showMenu);
 
     instLayout->addWidget(instText);
+    instLayout->addSpacing(15);
     instLayout->addWidget(btnBackFromInst, 0, Qt::AlignCenter);
 
     gameWidget = new GameSceneWidget();
@@ -361,7 +362,8 @@ void MainWindow::buildLobbyPage() {
     lobbyWidget = new QWidget();
     lobbyWidget->setObjectName("lobbyWidget");
     QVBoxLayout* lay = new QVBoxLayout(lobbyWidget);
-    lay->setAlignment(Qt::AlignCenter);
+    lay->setContentsMargins(24, 28, 24, 24);
+    lay->setSpacing(10);
 
     QLabel* title = new QLabel("ОНЛАЙН 1 НА 1");
     title->setStyleSheet("color: #ff6d00; font-size: 40px; font-weight: bold; background-color: rgba(0,0,0,170); padding: 10px 26px; border-radius: 12px;");
@@ -371,42 +373,93 @@ void MainWindow::buildLobbyPage() {
     lobbyNameLabel->setAlignment(Qt::AlignCenter);
     lobbyNameLabel->setStyleSheet("color: #00e5ff; font-size: 18px; font-weight: bold; background-color: rgba(0,0,0,170); padding: 6px 16px; border-radius: 8px;");
 
-    const QString fieldStyle = "QLineEdit { background: rgba(20,20,25,230); color: white; font-size: 18px; border: 2px solid #ff6d00; border-radius: 8px; padding: 8px; min-width: 300px; max-width: 360px; }";
+    const QString fieldStyle = "QLineEdit { background: rgba(20,20,25,235); color: white; font-size: 17px; border: 2px solid #ff6d00; border-radius: 8px; padding: 8px 12px; }";
+    QWidget* addrRow = new QWidget();
+    addrRow->setAttribute(Qt::WA_TranslucentBackground);
+    QHBoxLayout* addrLay = new QHBoxLayout(addrRow);
+    addrLay->setContentsMargins(0, 0, 0, 0);
+    addrLay->setSpacing(10);
+
     ipEdit = new QLineEdit();
-    ipEdit->setPlaceholderText("IP / домен хоста (BASKET_HOST_IP)");
+    ipEdit->setPlaceholderText("IP или адрес хоста");
+    ipEdit->setFixedSize(260, 44);
     ipEdit->setStyleSheet(fieldStyle);
+
     portEdit = new QLineEdit();
-    portEdit->setPlaceholderText("Порт (BASKET_HOST_PORT)");
+    portEdit->setPlaceholderText("Порт");
+    portEdit->setAlignment(Qt::AlignCenter);
+    portEdit->setFixedSize(110, 44);
     portEdit->setStyleSheet(fieldStyle);
 
-    const QString btnStyle = "QPushButton { background-color: #e65100; color: white; font-size: 19px; font-weight: bold; border-radius: 12px; border: 3px solid #b23c00; min-width: 340px; min-height: 48px; margin: 5px; } QPushButton:hover { background-color: #ff6d00; } QPushButton:disabled { background-color: #555; border-color: #333; }";
+    addrLay->addWidget(ipEdit);
+    addrLay->addWidget(portEdit);
+
+    const QString btnStyle = "QPushButton { background-color: #e65100; color: white; font-size: 18px; font-weight: bold; border-radius: 12px; border: 3px solid #b23c00; } QPushButton:hover { background-color: #ff6d00; } QPushButton:disabled { background-color: #555; border-color: #333; }";
     QPushButton* btnCreate = new QPushButton("СОЗДАТЬ КОМНАТУ (ХОСТ)");
+    btnCreate->setFixedSize(380, 48);
+    btnCreate->setCursor(Qt::PointingHandCursor);
     btnCreate->setStyleSheet(btnStyle);
     connect(btnCreate, &QPushButton::clicked, this, &MainWindow::onCreateRoom);
+
     QPushButton* btnJoin = new QPushButton("ПОДКЛЮЧИТЬСЯ");
+    btnJoin->setFixedSize(380, 48);
+    btnJoin->setCursor(Qt::PointingHandCursor);
     btnJoin->setStyleSheet(btnStyle);
     connect(btnJoin, &QPushButton::clicked, this, &MainWindow::onJoinRoom);
 
     lobbyStatusLabel = new QLabel();
     lobbyStatusLabel->setAlignment(Qt::AlignCenter);
     lobbyStatusLabel->setWordWrap(true);
-    lobbyStatusLabel->setStyleSheet("color: white; font-size: 16px; background-color: rgba(0,0,0,170); padding: 10px 18px; border-radius: 8px; max-width: 640px;");
+    lobbyStatusLabel->setFixedWidth(640);
+    lobbyStatusLabel->setMinimumHeight(88);
+    lobbyStatusLabel->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Minimum);
+    lobbyStatusLabel->setStyleSheet("color: white; font-size: 15px; background-color: rgba(15,15,20,205); padding: 12px 18px; border-radius: 10px; border: 1px solid rgba(255,109,0,120);");
 
     QPushButton* btnBack = new QPushButton("◀ НАЗАД В МЕНЮ");
-    btnBack->setStyleSheet("QPushButton { background-color: #444; color: white; font-size: 16px; border-radius: 8px; min-height: 40px; min-width: 200px; margin-top: 10px; } QPushButton:hover { background-color: #666; }");
+    btnBack->setFixedSize(220, 42);
+    btnBack->setCursor(Qt::PointingHandCursor);
+    btnBack->setStyleSheet("QPushButton { background-color: #444; color: white; font-size: 16px; font-weight: bold; border-radius: 8px; } QPushButton:hover { background-color: #666; }");
     connect(btnBack, &QPushButton::clicked, this, &MainWindow::showMenu);
 
+    lay->addStretch();
     lay->addWidget(title, 0, Qt::AlignCenter);
     lay->addWidget(lobbyNameLabel, 0, Qt::AlignCenter);
-    lay->addSpacing(12);
-    lay->addWidget(ipEdit, 0, Qt::AlignCenter);
-    lay->addWidget(portEdit, 0, Qt::AlignCenter);
+    lay->addSpacing(6);
+    lay->addWidget(addrRow, 0, Qt::AlignCenter);
     lay->addWidget(btnCreate, 0, Qt::AlignCenter);
     lay->addWidget(btnJoin, 0, Qt::AlignCenter);
+    lay->addSpacing(4);
     lay->addWidget(lobbyStatusLabel, 0, Qt::AlignCenter);
+    lay->addSpacing(4);
     lay->addWidget(btnBack, 0, Qt::AlignCenter);
+    lay->addStretch();
 
     lobbyWidget->setStyleSheet("QWidget#lobbyWidget { border-image: url(:/menu_bg.jpg) 0 0 0 0 stretch stretch; }");
+}
+
+static QStringList collectLocalHostIps() {
+    QStringList ips;
+    for (const QNetworkInterface& iface : QNetworkInterface::allInterfaces()) {
+        const auto flags = iface.flags();
+        if (!(flags & QNetworkInterface::IsUp) || !(flags & QNetworkInterface::IsRunning) || (flags & QNetworkInterface::IsLoopBack))
+            continue;
+        const QString human = iface.humanReadableName().toLower();
+        if (human.contains("virtualbox") || human.contains("vmware") || human.contains("npcap"))
+            continue;
+        for (const QNetworkAddressEntry& entry : iface.addressEntries()) {
+            const QHostAddress a = entry.ip();
+            if (a.protocol() != QAbstractSocket::IPv4Protocol || a.isLoopback())
+                continue;
+            const QString ip = a.toString();
+            if (ip == "192.168.56.1" || ip.startsWith("169.254."))
+                continue;
+            const bool isVpn = ip.startsWith("26.") || ip.startsWith("25.") || ip.startsWith("100.")
+                               || human.contains("radmin") || human.contains("zerotier")
+                               || human.contains("tailscale") || human.contains("hamachi") || human.contains("vpn");
+            ips << (ip + (isVpn ? " (VPN)" : " (Wi-Fi/LAN)"));
+        }
+    }
+    return ips;
 }
 
 void MainWindow::showLobby() {
@@ -416,14 +469,11 @@ void MainWindow::showLobby() {
     ipEdit->setText(EnvConfig::getHostIp());
     portEdit->setText(QString::number(EnvConfig::getHostPort()));
 
-    QStringList ips;
-    for (const QHostAddress& a : QNetworkInterface::allAddresses()) {
-        if (a.protocol() == QAbstractSocket::IPv4Protocol && !a.isLoopback())
-            ips << a.toString();
-    }
-    lobbyStatusLabel->setText("Хост: нажмите «Создать комнату» и сообщите сопернику свой IP"
-                              + (ips.isEmpty() ? QString() : " (" + ips.join(", ") + ")")
-                              + " и порт.\nКлиент: введите IP и порт хоста и нажмите «Подключиться».");
+    const QStringList ips = collectLocalHostIps();
+    const QString ipLine = ips.isEmpty()
+        ? QString("Хост: нажмите «Создать комнату» и сообщите сопернику один свой IP и порт.")
+        : QString("Хост: создайте комнату и сообщите сопернику ОДИН нужный IP и порт:\n• ") + ips.join("   • ");
+    lobbyStatusLabel->setText(ipLine + "\nКлиент: введите один адрес хоста и порт, затем нажмите «Подключиться».");
     stackedWidget->setCurrentWidget(lobbyWidget);
 }
 
@@ -436,7 +486,15 @@ void MainWindow::onCreateRoom() {
     }
     onlineStarted = false;
     if (netManager->startServer(static_cast<quint16>(port))) {
-        lobbyStatusLabel->setText(QString("Комната создана на порту %1. Ожидание соперника...").arg(port));
+        const QStringList ips = collectLocalHostIps();
+        QString status = QString("Комната создана на порту %1. Ожидание соперника...").arg(port);
+        if (!ips.isEmpty()) {
+            status += "\nСообщите сопернику один ваш IP: • " + ips.join("   • ");
+        }
+#ifdef Q_OS_WIN
+        status += QString("\nЕсли соперник не может подключиться — разрешите порт %1 (публичные сети) в Брандмауэре Windows.").arg(port);
+#endif
+        lobbyStatusLabel->setText(status);
     }
 }
 
@@ -457,7 +515,6 @@ void MainWindow::onNetMessage(const QJsonObject& msg) {
     if (onlineStarted) return;
     const QString type = msg["type"].toString();
     if (type == "HELLO" && netManager->isServer()) {
-        // Хост получил имя клиента: рассылаем START и запускаем матч
         const QString remoteName = msg["name"].toString("Соперник");
         QJsonObject start;
         start["type"] = "START";

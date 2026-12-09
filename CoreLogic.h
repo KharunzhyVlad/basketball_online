@@ -112,4 +112,4 @@ public:
     static bool runTests();
 };
 
-#endif // CORELOGIC_H
+#endif

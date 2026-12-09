@@ -62,11 +62,10 @@ private slots:
     void sendState();
 
 private:
-    // --- сетевой режим (gameMode == 4) ---
     NetworkManager* netManager = nullptr;
     bool netActive = false;
     QTimer* netTimer = nullptr;
-    std::map<int, bool> remoteKeys;   // ввод удалённого игрока (на хосте)
+    std::map<int, bool> remoteKeys;
     QString lastNetMsg;
     bool netStarted = false;
 

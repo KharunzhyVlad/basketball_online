@@ -365,12 +365,15 @@ void GameSceneWidget::setupGame(int mode, const QString& p1Name, const QString& 
         if (isNetHost()) netTimer->start(30);
         else netTimer->stop();
         const QString role = isNetHost() ? "ВЫ — СИНИЙ (WASD)" : "ВЫ — КРАСНЫЙ (WASD)";
-        stateLabel->setText(QString("%1 vs %2. %3").arg(p1Name.toUpper(), p2Name.toUpper(), role));
+        const QString intro = QString("%1 vs %2. %3").arg(p1Name.toUpper(), p2Name.toUpper(), role);
+        stateLabel->setText(intro);
+        if (isNetClient()) lastNetMsg = intro;
     }
 
-    // В сетевом режиме клиент не считает физику: он только рисует состояние хоста
     if (!isNetClient()) {
-        QTimer::singleShot(2000, this, [this](){
+        const int introDelay = (gameMode == 4) ? 4000 : 2000;
+        QTimer::singleShot(introDelay, this, [this](){
+            if (!isVisible() || (gameMode == 4 && !netActive)) return;
             countdownTimer->start(1000);
             stateLabel->setText("3");
         });
@@ -393,8 +396,6 @@ void GameSceneWidget::releaseControl() {
     keys.clear();
     remoteKeys.clear();
     fansAudio->stop();
-    // netTimer на хосте не останавливаем: по нему клиенту уходит итоговое состояние матча.
-    // Он гасится в shutdownNetwork() при выходе в меню.
 }
 
 int GameSceneWidget::normalizeKey(QKeyEvent *event) {
@@ -437,10 +438,6 @@ void GameSceneWidget::keyReleaseEvent(QKeyEvent *event) {
     event->accept();
 }
 
-// ---------------------------------------------------------------------------
-// Сетевой режим
-// ---------------------------------------------------------------------------
-
 void GameSceneWidget::setNetwork(NetworkManager* net) {
     if (netManager == net) return;
     netManager = net;
@@ -466,7 +463,6 @@ void GameSceneWidget::shutdownNetwork() {
     if (netManager) netManager->disconnectAll();
 }
 
-// Клиент -> хост: нажатие клавиши, переведённое в раскладку игрока 2 хоста
 void GameSceneWidget::sendInput(int key, bool pressed) {
     int mapped = 0;
     switch (key) {
@@ -487,7 +483,6 @@ void GameSceneWidget::sendInput(int key, bool pressed) {
     netManager->sendJson(o);
 }
 
-// Хост -> клиент: состояние кадра
 void GameSceneWidget::sendState() {
     if (!isNetHost() || !netManager->isConnected() || myTeam.empty() || botTeam.empty()) return;
     QJsonObject s;
@@ -497,7 +492,9 @@ void GameSceneWidget::sendState() {
     s["bx"] = ballX;            s["by"] = ballY;
     s["bScore"] = blueScore;    s["rScore"] = redScore;
     s["time"] = timeLabel->text();
-    s["msg"] = stateLabel->text();
+    QString clientMsg = stateLabel->text();
+    clientMsg.replace("ВЫ — СИНИЙ", "ВЫ — КРАСНЫЙ");
+    s["msg"] = clientMsg;
     s["m1"] = isShooting ? shotMeterValue : -1.0;
     s["m2"] = isShooting2 ? shotMeterValue2 : -1.0;
     s["c1"] = static_cast<double>(myTeam[0]->brush().color().rgba());
@@ -551,7 +548,8 @@ void GameSceneWidget::applyState(const QJsonObject& st) {
         shotMeterProxy2->hide();
     }
 
-    const QString m = st["msg"].toString();
+    QString m = st["msg"].toString();
+    m.replace("ВЫ — СИНИЙ", "ВЫ — КРАСНЫЙ");
     if (m != lastNetMsg) {
         lastNetMsg = m;
         stateLabel->setText(m);
@@ -607,9 +605,9 @@ void GameSceneWidget::updateMatchTimer() {
     if (remainingTime <= 0) {
         releaseControl();
         if (blueScore > redScore) {
-            stateLabel->setText(isTwoPlayer() ? "ВРЕМЯ ВЫШЛО: ПОБЕДА ИГРОКА 1!" : "ВРЕМЯ ВЫШЛО: ВЫ ПОБЕДИЛИ!");
+            stateLabel->setText(gameMode == 4 ? "ВРЕМЯ ВЫШЛО: ПОБЕДА СИНЕГО!" : (isTwoPlayer() ? "ВРЕМЯ ВЫШЛО: ПОБЕДА ИГРОКА 1!" : "ВРЕМЯ ВЫШЛО: ВЫ ПОБЕДИЛИ!"));
         } else if (redScore > blueScore) {
-            stateLabel->setText(isTwoPlayer() ? "ВРЕМЯ ВЫШЛО: ПОБЕДА ИГРОКА 2!" : "ВРЕМЯ ВЫШЛО: ПОБЕДА БОТОВ!");
+            stateLabel->setText(gameMode == 4 ? "ВРЕМЯ ВЫШЛО: ПОБЕДА КРАСНОГО!" : (isTwoPlayer() ? "ВРЕМЯ ВЫШЛО: ПОБЕДА ИГРОКА 2!" : "ВРЕМЯ ВЫШЛО: ПОБЕДА БОТОВ!"));
         } else {
             stateLabel->setText("ВРЕМЯ ВЫШЛО: НИЧЬЯ!");
         }
@@ -620,9 +618,9 @@ void GameSceneWidget::checkWinCondition() {
     if (blueScore >= 30 || redScore >= 30) {
         releaseControl();
         if (blueScore >= 30) {
-            stateLabel->setText(isTwoPlayer() ? "МАТЧ ОКОНЧЕН: ПОБЕДА ИГРОКА 1!" : "МАТЧ ОКОНЧЕН: ВЫ ПОБЕДИЛИ!");
+            stateLabel->setText(gameMode == 4 ? "МАТЧ ОКОНЧЕН: ПОБЕДА СИНЕГО!" : (isTwoPlayer() ? "МАТЧ ОКОНЧЕН: ПОБЕДА ИГРОКА 1!" : "МАТЧ ОКОНЧЕН: ВЫ ПОБЕДИЛИ!"));
         } else {
-            stateLabel->setText(isTwoPlayer() ? "МАТЧ ОКОНЧЕН: ПОБЕДА ИГРОКА 2!" : "МАТЧ ОКОНЧЕН: ПОБЕДА БОТОВ!");
+            stateLabel->setText(gameMode == 4 ? "МАТЧ ОКОНЧЕН: ПОБЕДА КРАСНОГО!" : (isTwoPlayer() ? "МАТЧ ОКОНЧЕН: ПОБЕДА ИГРОКА 2!" : "МАТЧ ОКОНЧЕН: ПОБЕДА БОТОВ!"));
         }
     }
 }
@@ -642,10 +640,10 @@ void GameSceneWidget::scoreGoal(int team, int pts) {
     shotMeterProxy2->hide();
     foulAudio->play();
     if (team == 1) {
-        stateLabel->setText(isTwoPlayer() ? QString("ИГРОК 1 ЗАБИЛ! +%1 ОЧКА").arg(pts) : QString("ВЫ ЗАБИЛИ! +%1 ОЧКА").arg(pts));
+        stateLabel->setText(gameMode == 4 ? QString("СИНИЙ ЗАБИЛ! +%1 ОЧКА").arg(pts) : (isTwoPlayer() ? QString("ИГРОК 1 ЗАБИЛ! +%1 ОЧКА").arg(pts) : QString("ВЫ ЗАБИЛИ! +%1 ОЧКА").arg(pts)));
         QTimer::singleShot(1500, this, [this]() { resetPositions(2); });
     } else {
-        stateLabel->setText(isTwoPlayer() ? QString("ИГРОК 2 ЗАБИЛ! +%1 ОЧКА").arg(pts) : QString("БОТ ЗАБИЛ! +%1 ОЧКА").arg(pts));
+        stateLabel->setText(gameMode == 4 ? QString("КРАСНЫЙ ЗАБИЛ! +%1 ОЧКА").arg(pts) : (isTwoPlayer() ? QString("ИГРОК 2 ЗАБИЛ! +%1 ОЧКА").arg(pts) : QString("БОТ ЗАБИЛ! +%1 ОЧКА").arg(pts)));
         QTimer::singleShot(1500, this, [this]() { resetPositions(1); });
     }
     checkWinCondition();
@@ -808,7 +806,7 @@ void GameSceneWidget::updatePhysics() {
             if (std::hypot(myTeam[i]->x() + 15 - ballX, myTeam[i]->y() + 15 - ballY) < 35) {
                 ballPossession = 1;
                 activePlayerIndex = i;
-                showStatusMessage(isTwoPlayer() ? "ИГРОК 1 ПОДОБРАЛ МЯЧ!" : "ВЫ ПОДОБРАЛИ МЯЧ!");
+                showStatusMessage(gameMode == 4 ? "СИНИЙ ПОДОБРАЛ МЯЧ!" : (isTwoPlayer() ? "ИГРОК 1 ПОДОБРАЛ МЯЧ!" : "ВЫ ПОДОБРАЛИ МЯЧ!"));
                 break;
             }
         }
@@ -817,7 +815,7 @@ void GameSceneWidget::updatePhysics() {
                 if (std::hypot(botTeam[i]->x() + 15 - ballX, botTeam[i]->y() + 15 - ballY) < 35) {
                     ballPossession = 2;
                     activeBotIndex = i;
-                    showStatusMessage(isTwoPlayer() ? "ИГРОК 2 ПОДОБРАЛ МЯЧ!" : "БОТ ПОДОБРАЛ МЯЧ!");
+                    showStatusMessage(gameMode == 4 ? "КРАСНЫЙ ПОДОБРАЛ МЯЧ!" : (isTwoPlayer() ? "ИГРОК 2 ПОДОБРАЛ МЯЧ!" : "БОТ ПОДОБРАЛ МЯЧ!"));
                     break;
                 }
             }
@@ -842,7 +840,7 @@ void GameSceneWidget::updatePhysics() {
     if (keys[Qt::Key_Shift] && !p1Stunned) {
         if (p1Model->activateSuperpower()) {
             if (p1Model->getSuperpower() == Superpower::INVISIBILITY_AND_STRIKE) {
-                showStatusMessage("ИГРОК 1: НЕВИДИМОСТЬ И УДАР!");
+                showStatusMessage(gameMode == 4 ? "СИНИЙ: НЕВИДИМОСТЬ И УДАР!" : "ИГРОК 1: НЕВИДИМОСТЬ И УДАР!");
                 for (size_t i = 0; i < botTeam.size(); ++i) {
                     double dist = std::hypot(botTeam[i]->x() - myTeam[activePlayerIndex]->x(), botTeam[i]->y() - myTeam[activePlayerIndex]->y());
                     if (dist < 200.0) {
@@ -850,7 +848,7 @@ void GameSceneWidget::updatePhysics() {
                     }
                 }
             } else if (p1Model->getSuperpower() == Superpower::STUN_OPPONENTS) {
-                showStatusMessage("ИГРОК 1: ТАКТИЧЕСКИЙ ШОК!");
+                showStatusMessage(gameMode == 4 ? "СИНИЙ: ТАКТИЧЕСКИЙ ШОК!" : "ИГРОК 1: ТАКТИЧЕСКИЙ ШОК!");
                 for (size_t i = 0; i < botTeam.size(); ++i) {
                     double dist = std::hypot(botTeam[i]->x() - myTeam[activePlayerIndex]->x(), botTeam[i]->y() - myTeam[activePlayerIndex]->y());
                     if (dist < 250.0) {
@@ -858,7 +856,7 @@ void GameSceneWidget::updatePhysics() {
                     }
                 }
             } else {
-                showStatusMessage("ИГРОК 1: СУПЕРСПОСОБНОСТЬ!");
+                showStatusMessage(gameMode == 4 ? "СИНИЙ: СУПЕРСПОСОБНОСТЬ!" : "ИГРОК 1: СУПЕРСПОСОБНОСТЬ!");
             }
         }
     }
@@ -885,7 +883,7 @@ void GameSceneWidget::updatePhysics() {
                 isShooting2 = false;
                 shotMeterProxy2->hide();
                 ballPossession = 1;
-                showStatusMessage(isTwoPlayer() ? "ИГРОК 1 ПЕРЕХВАТИЛ МЯЧ!" : "ВЫ ПЕРЕХВАТИЛИ МЯЧ!");
+                showStatusMessage(gameMode == 4 ? "СИНИЙ ПЕРЕХВАТИЛ МЯЧ!" : (isTwoPlayer() ? "ИГРОК 1 ПЕРЕХВАТИЛ МЯЧ!" : "ВЫ ПЕРЕХВАТИЛИ МЯЧ!"));
             }
         }
     }
@@ -895,7 +893,7 @@ void GameSceneWidget::updatePhysics() {
         double dist = std::hypot(botTeam[activeBotIndex]->x() - myTeam[activePlayerIndex]->x(), botTeam[activeBotIndex]->y() - myTeam[activePlayerIndex]->y());
         if (dist < 65.0 && rng->generate() < 0.4) {
             botStunTimers[activeBotIndex] = 60;
-            showStatusMessage(isTwoPlayer() ? "УДАЧНЫЙ ФИНТ ИГРОКА 1!" : "УДАЧНЫЙ ФИНТ!");
+            showStatusMessage(gameMode == 4 ? "УДАЧНЫЙ ФИНТ СИНЕГО!" : (isTwoPlayer() ? "УДАЧНЫЙ ФИНТ ИГРОКА 1!" : "УДАЧНЫЙ ФИНТ!"));
         }
     }
 
@@ -967,19 +965,19 @@ void GameSceneWidget::updatePhysics() {
         if (p2keys[Qt::Key_M] && !p2Stunned) {
             if (p2Model->activateSuperpower()) {
                 if (p2Model->getSuperpower() == Superpower::INVISIBILITY_AND_STRIKE) {
-                    showStatusMessage("ИГРОК 2: НЕВИДИМОСТЬ И УДАР!");
+                    showStatusMessage(gameMode == 4 ? "КРАСНЫЙ: НЕВИДИМОСТЬ И УДАР!" : "ИГРОК 2: НЕВИДИМОСТЬ И УДАР!");
                     double dist = std::hypot(myTeam[0]->x() - botTeam[0]->x(), myTeam[0]->y() - botTeam[0]->y());
                     if (dist < 200.0) {
                         p1StunTimer = 180;
                     }
                 } else if (p2Model->getSuperpower() == Superpower::STUN_OPPONENTS) {
-                    showStatusMessage("ИГРОК 2: ТАКТИЧЕСКИЙ ШОК!");
+                    showStatusMessage(gameMode == 4 ? "КРАСНЫЙ: ТАКТИЧЕСКИЙ ШОК!" : "ИГРОК 2: ТАКТИЧЕСКИЙ ШОК!");
                     double dist = std::hypot(myTeam[0]->x() - botTeam[0]->x(), myTeam[0]->y() - botTeam[0]->y());
                     if (dist < 250.0) {
                         p1StunTimer = 120;
                     }
                 } else {
-                    showStatusMessage("ИГРОК 2: СУПЕРСПОСОБНОСТЬ!");
+                    showStatusMessage(gameMode == 4 ? "КРАСНЫЙ: СУПЕРСПОСОБНОСТЬ!" : "ИГРОК 2: СУПЕРСПОСОБНОСТЬ!");
                 }
             }
         }
@@ -994,7 +992,7 @@ void GameSceneWidget::updatePhysics() {
                     isShooting = false;
                     shotMeterProxy->hide();
                     ballPossession = 2;
-                    showStatusMessage("ИГРОК 2 ПЕРЕХВАТИЛ МЯЧ!");
+                    showStatusMessage(gameMode == 4 ? "КРАСНЫЙ ПЕРЕХВАТИЛ МЯЧ!" : "ИГРОК 2 ПЕРЕХВАТИЛ МЯЧ!");
                 }
             }
         }
@@ -1004,7 +1002,7 @@ void GameSceneWidget::updatePhysics() {
             double dist = std::hypot(myTeam[0]->x() - botTeam[0]->x(), myTeam[0]->y() - botTeam[0]->y());
             if (dist < 65.0 && rng->generate() < 0.4) {
                 p1StunTimer = 60;
-                showStatusMessage("УДАЧНЫЙ ФИНТ ИГРОКА 2!");
+                showStatusMessage(gameMode == 4 ? "УДАЧНЫЙ ФИНТ КРАСНОГО!" : "УДАЧНЫЙ ФИНТ ИГРОКА 2!");
             }
         }
 

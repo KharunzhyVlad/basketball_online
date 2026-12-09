@@ -12,7 +12,7 @@ private slots:
         QSignalSpy clientMsg(&client, &NetworkManager::messageReceived);
 
         QSignalSpy hostErr(&host, &NetworkManager::errorOccurred);
-        const bool started = host.startServer(0); // 0 = любой свободный порт
+        const bool started = host.startServer(0);
         if (!started) qWarning() << "listen error:" << (hostErr.isEmpty() ? QString() : hostErr.at(0).at(0).toString());
         QVERIFY(started);
         QVERIFY(host.isServer());
@@ -22,7 +22,6 @@ private slots:
         QVERIFY(host.isConnected());
         QVERIFY(client.isConnected());
 
-        // Клиент -> хост (ввод)
         QJsonObject input;
         input["type"] = "INPUT";
         input["key"] = 1;
@@ -32,7 +31,6 @@ private slots:
         QCOMPARE(hostMsg.at(0).at(0).toJsonObject()["type"].toString(), QString("INPUT"));
         QVERIFY(hostMsg.at(0).at(0).toJsonObject()["pressed"].toBool());
 
-        // Хост -> клиент: несколько сообщений подряд не должны склеиваться
         for (int i = 0; i < 5; ++i) {
             QJsonObject st;
             st["type"] = "STATE";
@@ -52,6 +50,37 @@ private slots:
         QTRY_COMPARE(hostConnected.count(), 1);
         client.disconnectAll();
         QTRY_COMPARE(hostDisc.count(), 1);
+    }
+
+    void testImmediateHandshakeOnConnect() {
+        NetworkManager host, client;
+        QSignalSpy hostMsg(&host, &NetworkManager::messageReceived);
+        QSignalSpy clientMsg(&client, &NetworkManager::messageReceived);
+
+        QObject::connect(&client, &NetworkManager::connectedToHost, &client, [&client]() {
+            QJsonObject hello;
+            hello["type"] = "HELLO";
+            hello["name"] = "RedClient";
+            client.sendJson(hello);
+        });
+        QObject::connect(&host, &NetworkManager::messageReceived, &host, [&host](const QJsonObject& msg) {
+            if (msg["type"].toString() == "HELLO") {
+                QJsonObject start;
+                start["type"] = "START";
+                start["p1"] = "BlueHost";
+                start["p2"] = msg["name"].toString();
+                host.sendJson(start);
+            }
+        });
+
+        QVERIFY(host.startServer(0));
+        client.connectToServer("127.0.0.1", host.serverPort());
+        QTRY_COMPARE(hostMsg.count(), 1);
+        QTRY_COMPARE(clientMsg.count(), 1);
+        QVERIFY(host.isServer());
+        QVERIFY(!client.isServer());
+        QCOMPARE(clientMsg.at(0).at(0).toJsonObject()["p1"].toString(), QString("BlueHost"));
+        QCOMPARE(clientMsg.at(0).at(0).toJsonObject()["p2"].toString(), QString("RedClient"));
     }
 };
 
