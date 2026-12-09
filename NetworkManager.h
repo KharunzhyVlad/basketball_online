@@ -7,8 +7,6 @@
 #include <QJsonObject>
 #include <QJsonDocument>
 
-// TCP-обмен JSON-сообщениями (одно сообщение = одна строка, разделитель '\n').
-// Хост: QTcpServer, принимает одного клиента. Клиент: QTcpSocket.
 class NetworkManager : public QObject {
     Q_OBJECT
 public:
@@ -42,4 +40,4 @@ private:
     void attachSocket(QTcpSocket* s);
 };
 
-#endif // NETWORKMANAGER_H
+#endif

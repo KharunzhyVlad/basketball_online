@@ -36,8 +36,8 @@ target_link_libraries(BSUBasketball PRIVATE
 )
 
 if(WIN32)
-    # Иконка самого .exe (проводник, панель задач)
     target_sources(BSUBasketball PRIVATE app.rc)
+    target_link_libraries(BSUBasketball PRIVATE dwmapi user32)
     add_custom_command(TARGET BSUBasketball POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
         $<TARGET_FILE:BasketCore>

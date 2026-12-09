@@ -12,11 +12,9 @@ bool NetworkManager::startServer(quint16 port) {
     disconnectAll();
     serverMode = true;
     server = new QTcpServer(this);
-    // Прослушивание порта должно идти напрямую: системный прокси (VPN/SOCKS)
-    // не поддерживает команду listen и ломал бы создание комнаты.
     server->setProxy(QNetworkProxy::NoProxy);
     connect(server, &QTcpServer::newConnection, this, &NetworkManager::onNewConnection);
-    if (!server->listen(QHostAddress::Any, port)) {
+    if (!server->listen(QHostAddress::AnyIPv4, port)) {
         const QString err = server->errorString();
         server->deleteLater();
         server = nullptr;
@@ -30,26 +28,30 @@ void NetworkManager::connectToServer(const QString& host, quint16 port) {
     disconnectAll();
     serverMode = false;
     QTcpSocket* clientSocket = new QTcpSocket(this);
+    clientSocket->setProxy(QNetworkProxy::NoProxy);
     attachSocket(clientSocket);
     connect(clientSocket, &QTcpSocket::connected, this, [this]() {
         if (socket) socket->setSocketOption(QAbstractSocket::LowDelayOption, 1);
         emit connectedToHost();
     });
-    clientSocket->connectToHost(host, port);
+    clientSocket->connectToHost(host, port, QIODevice::ReadWrite, QAbstractSocket::IPv4Protocol);
 }
 
 void NetworkManager::onNewConnection() {
     while (server && server->hasPendingConnections()) {
         QTcpSocket* incoming = server->nextPendingConnection();
         if (socket) {
-            // Комната уже занята вторым игроком
             incoming->disconnectFromHost();
             incoming->deleteLater();
             continue;
         }
+        incoming->setProxy(QNetworkProxy::NoProxy);
         incoming->setSocketOption(QAbstractSocket::LowDelayOption, 1);
         attachSocket(incoming);
         emit clientConnected();
+        if (socket && socket->canReadLine()) {
+            onReadyRead();
+        }
     }
 }
 
@@ -65,6 +67,7 @@ void NetworkManager::attachSocket(QTcpSocket* s) {
 void NetworkManager::sendJson(const QJsonObject& obj) {
     if (!isConnected()) return;
     socket->write(QJsonDocument(obj).toJson(QJsonDocument::Compact) + "\n");
+    socket->flush();
 }
 
 void NetworkManager::onReadyRead() {
@@ -79,7 +82,6 @@ void NetworkManager::onReadyRead() {
 
 void NetworkManager::disconnectAll() {
     if (socket) {
-        // Отключаем сигналы, чтобы закрытие по нашей инициативе не считалось обрывом связи
         socket->disconnect(this);
         socket->abort();
         socket->deleteLater();
@@ -90,4 +92,5 @@ void NetworkManager::disconnectAll() {
         server->deleteLater();
         server = nullptr;
     }
+    serverMode = false;
 }

@@ -9,4 +9,4 @@
 #  define BASKETCORE_EXPORT Q_DECL_IMPORT
 #endif
 
-#endif // BASKETCOREEXPORT_H
+#endif

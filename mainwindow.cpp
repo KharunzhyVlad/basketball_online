@@ -10,6 +10,17 @@
 #include <QNetworkInterface>
 #include <QHostAddress>
 #include <QJsonObject>
+#include <QTimer>
+#include <QCursor>
+
+#ifdef Q_OS_WIN
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#include <windowsx.h>
+#include <dwmapi.h>
+#endif
 
 namespace {
 class FramelessDialog : public QDialog {
@@ -33,7 +44,8 @@ protected:
 
 MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     setWindowTitle("BSU BASKETBALL");
-    setWindowFlags(Qt::Window | Qt::FramelessWindowHint | Qt::WindowMinimizeButtonHint);
+    setWindowFlags(Qt::Window | Qt::FramelessWindowHint | Qt::WindowMinimizeButtonHint | Qt::WindowMaximizeButtonHint);
+    setMinimumSize(960, 600);
 
     stackedWidget = new QStackedWidget(this);
     setCentralWidget(stackedWidget);
@@ -183,10 +195,11 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     instText->setAlignment(Qt::AlignCenter);
 
     QPushButton* btnBackFromInst = new QPushButton("◀ НАЗАД В МЕНЮ");
-    btnBackFromInst->setStyleSheet("QPushButton { background-color: #444; color: white; font-size: 18px; border-radius: 8px; min-height: 46px; min-width: 200px; margin-top: 15px;} QPushButton:hover { background-color: #666; }");
+    btnBackFromInst->setStyleSheet("QPushButton { background-color: #444; color: white; font-size: 18px; border-radius: 8px; min-height: 46px; min-width: 200px; } QPushButton:hover { background-color: #666; }");
     connect(btnBackFromInst, &QPushButton::clicked, this, &MainWindow::showMenu);
 
     instLayout->addWidget(instText);
+    instLayout->addSpacing(15);
     instLayout->addWidget(btnBackFromInst, 0, Qt::AlignCenter);
 
     gameWidget = new GameSceneWidget();
@@ -350,7 +363,8 @@ void MainWindow::buildLobbyPage() {
     lobbyWidget = new QWidget();
     lobbyWidget->setObjectName("lobbyWidget");
     QVBoxLayout* lay = new QVBoxLayout(lobbyWidget);
-    lay->setAlignment(Qt::AlignCenter);
+    lay->setContentsMargins(24, 28, 24, 24);
+    lay->setSpacing(10);
 
     QLabel* title = new QLabel("ОНЛАЙН 1 НА 1");
     title->setStyleSheet("color: #ff6d00; font-size: 40px; font-weight: bold; background-color: rgba(0,0,0,170); padding: 10px 26px; border-radius: 12px;");
@@ -360,42 +374,93 @@ void MainWindow::buildLobbyPage() {
     lobbyNameLabel->setAlignment(Qt::AlignCenter);
     lobbyNameLabel->setStyleSheet("color: #00e5ff; font-size: 18px; font-weight: bold; background-color: rgba(0,0,0,170); padding: 6px 16px; border-radius: 8px;");
 
-    const QString fieldStyle = "QLineEdit { background: rgba(20,20,25,230); color: white; font-size: 18px; border: 2px solid #ff6d00; border-radius: 8px; padding: 8px; min-width: 300px; max-width: 360px; }";
+    const QString fieldStyle = "QLineEdit { background: rgba(20,20,25,235); color: white; font-size: 17px; border: 2px solid #ff6d00; border-radius: 8px; padding: 8px 12px; }";
+    QWidget* addrRow = new QWidget();
+    addrRow->setAttribute(Qt::WA_TranslucentBackground);
+    QHBoxLayout* addrLay = new QHBoxLayout(addrRow);
+    addrLay->setContentsMargins(0, 0, 0, 0);
+    addrLay->setSpacing(10);
+
     ipEdit = new QLineEdit();
-    ipEdit->setPlaceholderText("IP / домен хоста (BASKET_HOST_IP)");
+    ipEdit->setPlaceholderText("IP или адрес хоста");
+    ipEdit->setFixedSize(260, 44);
     ipEdit->setStyleSheet(fieldStyle);
+
     portEdit = new QLineEdit();
-    portEdit->setPlaceholderText("Порт (BASKET_HOST_PORT)");
+    portEdit->setPlaceholderText("Порт");
+    portEdit->setAlignment(Qt::AlignCenter);
+    portEdit->setFixedSize(110, 44);
     portEdit->setStyleSheet(fieldStyle);
 
-    const QString btnStyle = "QPushButton { background-color: #e65100; color: white; font-size: 19px; font-weight: bold; border-radius: 12px; border: 3px solid #b23c00; min-width: 340px; min-height: 48px; margin: 5px; } QPushButton:hover { background-color: #ff6d00; } QPushButton:disabled { background-color: #555; border-color: #333; }";
+    addrLay->addWidget(ipEdit);
+    addrLay->addWidget(portEdit);
+
+    const QString btnStyle = "QPushButton { background-color: #e65100; color: white; font-size: 18px; font-weight: bold; border-radius: 12px; border: 3px solid #b23c00; } QPushButton:hover { background-color: #ff6d00; } QPushButton:disabled { background-color: #555; border-color: #333; }";
     QPushButton* btnCreate = new QPushButton("СОЗДАТЬ КОМНАТУ (ХОСТ)");
+    btnCreate->setFixedSize(380, 48);
+    btnCreate->setCursor(Qt::PointingHandCursor);
     btnCreate->setStyleSheet(btnStyle);
     connect(btnCreate, &QPushButton::clicked, this, &MainWindow::onCreateRoom);
+
     QPushButton* btnJoin = new QPushButton("ПОДКЛЮЧИТЬСЯ");
+    btnJoin->setFixedSize(380, 48);
+    btnJoin->setCursor(Qt::PointingHandCursor);
     btnJoin->setStyleSheet(btnStyle);
     connect(btnJoin, &QPushButton::clicked, this, &MainWindow::onJoinRoom);
 
     lobbyStatusLabel = new QLabel();
     lobbyStatusLabel->setAlignment(Qt::AlignCenter);
     lobbyStatusLabel->setWordWrap(true);
-    lobbyStatusLabel->setStyleSheet("color: white; font-size: 16px; background-color: rgba(0,0,0,170); padding: 10px 18px; border-radius: 8px; max-width: 640px;");
+    lobbyStatusLabel->setFixedWidth(640);
+    lobbyStatusLabel->setMinimumHeight(88);
+    lobbyStatusLabel->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Minimum);
+    lobbyStatusLabel->setStyleSheet("color: white; font-size: 15px; background-color: rgba(15,15,20,205); padding: 12px 18px; border-radius: 10px; border: 1px solid rgba(255,109,0,120);");
 
     QPushButton* btnBack = new QPushButton("◀ НАЗАД В МЕНЮ");
-    btnBack->setStyleSheet("QPushButton { background-color: #444; color: white; font-size: 16px; border-radius: 8px; min-height: 40px; min-width: 200px; margin-top: 10px; } QPushButton:hover { background-color: #666; }");
+    btnBack->setFixedSize(220, 42);
+    btnBack->setCursor(Qt::PointingHandCursor);
+    btnBack->setStyleSheet("QPushButton { background-color: #444; color: white; font-size: 16px; font-weight: bold; border-radius: 8px; } QPushButton:hover { background-color: #666; }");
     connect(btnBack, &QPushButton::clicked, this, &MainWindow::showMenu);
 
+    lay->addStretch();
     lay->addWidget(title, 0, Qt::AlignCenter);
     lay->addWidget(lobbyNameLabel, 0, Qt::AlignCenter);
-    lay->addSpacing(12);
-    lay->addWidget(ipEdit, 0, Qt::AlignCenter);
-    lay->addWidget(portEdit, 0, Qt::AlignCenter);
+    lay->addSpacing(6);
+    lay->addWidget(addrRow, 0, Qt::AlignCenter);
     lay->addWidget(btnCreate, 0, Qt::AlignCenter);
     lay->addWidget(btnJoin, 0, Qt::AlignCenter);
+    lay->addSpacing(4);
     lay->addWidget(lobbyStatusLabel, 0, Qt::AlignCenter);
+    lay->addSpacing(4);
     lay->addWidget(btnBack, 0, Qt::AlignCenter);
+    lay->addStretch();
 
     lobbyWidget->setStyleSheet("QWidget#lobbyWidget { border-image: url(:/menu_bg.jpg) 0 0 0 0 stretch stretch; }");
+}
+
+static QStringList collectLocalHostIps() {
+    QStringList ips;
+    for (const QNetworkInterface& iface : QNetworkInterface::allInterfaces()) {
+        const auto flags = iface.flags();
+        if (!(flags & QNetworkInterface::IsUp) || !(flags & QNetworkInterface::IsRunning) || (flags & QNetworkInterface::IsLoopBack))
+            continue;
+        const QString human = iface.humanReadableName().toLower();
+        if (human.contains("virtualbox") || human.contains("vmware") || human.contains("npcap"))
+            continue;
+        for (const QNetworkAddressEntry& entry : iface.addressEntries()) {
+            const QHostAddress a = entry.ip();
+            if (a.protocol() != QAbstractSocket::IPv4Protocol || a.isLoopback())
+                continue;
+            const QString ip = a.toString();
+            if (ip == "192.168.56.1" || ip.startsWith("169.254."))
+                continue;
+            const bool isVpn = ip.startsWith("26.") || ip.startsWith("25.") || ip.startsWith("100.")
+                               || human.contains("radmin") || human.contains("zerotier")
+                               || human.contains("tailscale") || human.contains("hamachi") || human.contains("vpn");
+            ips << (ip + (isVpn ? " (VPN)" : " (Wi-Fi/LAN)"));
+        }
+    }
+    return ips;
 }
 
 void MainWindow::showLobby() {
@@ -405,14 +470,11 @@ void MainWindow::showLobby() {
     ipEdit->setText(EnvConfig::getHostIp());
     portEdit->setText(QString::number(EnvConfig::getHostPort()));
 
-    QStringList ips;
-    for (const QHostAddress& a : QNetworkInterface::allAddresses()) {
-        if (a.protocol() == QAbstractSocket::IPv4Protocol && !a.isLoopback())
-            ips << a.toString();
-    }
-    lobbyStatusLabel->setText("Хост: нажмите «Создать комнату» и сообщите сопернику свой IP"
-                              + (ips.isEmpty() ? QString() : " (" + ips.join(", ") + ")")
-                              + " и порт.\nКлиент: введите IP и порт хоста и нажмите «Подключиться».");
+    const QStringList ips = collectLocalHostIps();
+    const QString ipLine = ips.isEmpty()
+        ? QString("Хост: нажмите «Создать комнату» и сообщите сопернику один свой IP и порт.")
+        : QString("Хост: создайте комнату и сообщите сопернику ОДИН нужный IP и порт:\n• ") + ips.join("   • ");
+    lobbyStatusLabel->setText(ipLine + "\nКлиент: введите один адрес хоста и порт, затем нажмите «Подключиться».");
     stackedWidget->setCurrentWidget(lobbyWidget);
 }
 
@@ -425,7 +487,15 @@ void MainWindow::onCreateRoom() {
     }
     onlineStarted = false;
     if (netManager->startServer(static_cast<quint16>(port))) {
-        lobbyStatusLabel->setText(QString("Комната создана на порту %1. Ожидание соперника...").arg(port));
+        const QStringList ips = collectLocalHostIps();
+        QString status = QString("Комната создана на порту %1. Ожидание соперника...").arg(port);
+        if (!ips.isEmpty()) {
+            status += "\nСообщите сопернику один ваш IP: • " + ips.join("   • ");
+        }
+#ifdef Q_OS_WIN
+        status += QString("\nЕсли соперник не может подключиться — разрешите порт %1 (публичные сети) в Брандмауэре Windows.").arg(port);
+#endif
+        lobbyStatusLabel->setText(status);
     }
 }
 
@@ -534,6 +604,11 @@ void MainWindow::updateBackgrounds() {
 }
 
 void MainWindow::keyPressEvent(QKeyEvent *event) {
+    if (event->key() == Qt::Key_F11) {
+        toggleFullScreen();
+        event->accept();
+        return;
+    }
     if (stackedWidget && stackedWidget->currentIndex() == 2 && gameWidget) {
         QCoreApplication::sendEvent(gameWidget, event);
         return;
@@ -566,24 +641,15 @@ void MainWindow::buildTopBar() {
     btnMin->setFocusPolicy(Qt::NoFocus);
     btnMin->setCursor(Qt::PointingHandCursor);
     btnMin->setStyleSheet(winBtnStyle);
-    connect(btnMin, &QPushButton::clicked, this, [this]() {
-        if (isFullScreen()) showNormal();
-        showMinimized();
-    });
+    connect(btnMin, &QPushButton::clicked, this, &MainWindow::onMinimizeClicked);
 
     btnMaximize = new QPushButton("□");
     btnMaximize->setFixedSize(36, 30);
-    btnMaximize->setToolTip("Развернуть");
+    btnMaximize->setToolTip("Во весь экран (F11)");
     btnMaximize->setFocusPolicy(Qt::NoFocus);
     btnMaximize->setCursor(Qt::PointingHandCursor);
     btnMaximize->setStyleSheet(winBtnStyle);
-    connect(btnMaximize, &QPushButton::clicked, this, [this]() {
-#ifdef Q_OS_MACOS
-        isFullScreen() ? showNormal() : showFullScreen();
-#else
-        isMaximized() ? showNormal() : showMaximized();
-#endif
-    });
+    connect(btnMaximize, &QPushButton::clicked, this, &MainWindow::toggleFullScreen);
 
     QPushButton* btnClose = new QPushButton("✕");
     btnClose->setFixedSize(36, 30);
@@ -608,26 +674,151 @@ void MainWindow::positionTopBar() {
     topBar->raise();
 }
 
-void MainWindow::resizeEvent(QResizeEvent *event) {
-    QMainWindow::resizeEvent(event);
-    positionTopBar();
-}
-
 void MainWindow::showEvent(QShowEvent *event) {
     QMainWindow::showEvent(event);
+    if (!win32StyleInitialized) {
+        win32StyleInitialized = true;
+        applyWin32WindowStyle(isFullScreen());
+    }
     if (firstShow) {
         firstShow = false;
 #ifdef Q_OS_MACOS
         QTimer::singleShot(0, this, &QWidget::showFullScreen);
-#else
-        QTimer::singleShot(0, this, &QWidget::showMaximized);
 #endif
     }
     positionTopBar();
 }
 
+void MainWindow::applyWin32WindowStyle(bool fullScreen) {
+#ifdef Q_OS_WIN
+    HWND hwnd = reinterpret_cast<HWND>(winId());
+    if (!hwnd) return;
+    LONG_PTR style = GetWindowLongPtrW(hwnd, GWL_STYLE);
+    if (fullScreen) {
+        style &= ~(WS_THICKFRAME | WS_CAPTION | WS_MAXIMIZEBOX);
+        style |= (WS_POPUP | WS_SYSMENU | WS_MINIMIZEBOX | WS_CLIPCHILDREN | WS_CLIPSIBLINGS);
+        SetWindowLongPtrW(hwnd, GWL_STYLE, style);
+        const MARGINS margins = {0, 0, 0, 0};
+        DwmExtendFrameIntoClientArea(hwnd, &margins);
+    } else {
+        style |= (WS_POPUP | WS_THICKFRAME | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_MAXIMIZEBOX | WS_CLIPCHILDREN | WS_CLIPSIBLINGS);
+        SetWindowLongPtrW(hwnd, GWL_STYLE, style);
+        const MARGINS margins = {1, 1, 1, 1};
+        DwmExtendFrameIntoClientArea(hwnd, &margins);
+    }
+    SetWindowPos(hwnd, nullptr, 0, 0, 0, 0,
+                 SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+#else
+    Q_UNUSED(fullScreen);
+#endif
+}
+
+void MainWindow::toggleFullScreen() {
+    if (isFullScreen() || isMaximized()) {
+        showNormal();
+        applyWin32WindowStyle(false);
+        QTimer::singleShot(0, this, [this]() {
+            if (!isFullScreen()) applyWin32WindowStyle(false);
+            positionTopBar();
+        });
+    } else {
+        applyWin32WindowStyle(true);
+        showFullScreen();
+        positionTopBar();
+    }
+}
+
+void MainWindow::onMinimizeClicked() {
+#ifdef Q_OS_WIN
+    if (isFullScreen()) {
+        if (HWND hwnd = reinterpret_cast<HWND>(winId())) {
+            LONG_PTR style = GetWindowLongPtrW(hwnd, GWL_STYLE);
+            SetWindowLongPtrW(hwnd, GWL_STYLE, style | WS_CAPTION | WS_MINIMIZEBOX);
+        }
+    }
+#endif
+    showMinimized();
+}
+
+bool MainWindow::nativeEvent(const QByteArray &eventType, void *message, qintptr *result) {
+#ifdef Q_OS_WIN
+    if (eventType == "windows_generic_MSG") {
+        MSG* msg = static_cast<MSG*>(message);
+        if (msg->message == WM_NCCALCSIZE) {
+            if (msg->wParam == TRUE && IsZoomed(msg->hwnd) && !isFullScreen()) {
+                NCCALCSIZE_PARAMS* params = reinterpret_cast<NCCALCSIZE_PARAMS*>(msg->lParam);
+                HMONITOR mon = MonitorFromWindow(msg->hwnd, MONITOR_DEFAULTTONEAREST);
+                MONITORINFO mi{};
+                mi.cbSize = sizeof(mi);
+                if (GetMonitorInfoW(mon, &mi)) {
+                    params->rgrc[0] = mi.rcWork;
+                }
+            }
+            *result = 0;
+            return true;
+        }
+        if (msg->message == WM_NCHITTEST) {
+            if (isFullScreen() || isMaximized()) {
+                return QMainWindow::nativeEvent(eventType, message, result);
+            }
+            if (topBar && topBar->geometry().contains(mapFromGlobal(QCursor::pos()))) {
+                return QMainWindow::nativeEvent(eventType, message, result);
+            }
+            RECT winRect{};
+            if (GetWindowRect(msg->hwnd, &winRect)) {
+                const long x = GET_X_LPARAM(msg->lParam);
+                const long y = GET_Y_LPARAM(msg->lParam);
+                const int border = GetSystemMetrics(SM_CXSIZEFRAME) + GetSystemMetrics(SM_CXPADDEDBORDER);
+
+                const bool onLeft   = (x >= winRect.left   && x < winRect.left + border);
+                const bool onRight  = (x <  winRect.right  && x >= winRect.right - border);
+                const bool onTop    = (y >= winRect.top    && y < winRect.top + border);
+                const bool onBottom = (y <  winRect.bottom && y >= winRect.bottom - border);
+
+                if (onTop && onLeft)     { *result = HTTOPLEFT;     return true; }
+                if (onTop && onRight)    { *result = HTTOPRIGHT;    return true; }
+                if (onBottom && onLeft)  { *result = HTBOTTOMLEFT;  return true; }
+                if (onBottom && onRight) { *result = HTBOTTOMRIGHT; return true; }
+                if (onLeft)              { *result = HTLEFT;        return true; }
+                if (onRight)             { *result = HTRIGHT;       return true; }
+                if (onTop)               { *result = HTTOP;         return true; }
+                if (onBottom)            { *result = HTBOTTOM;      return true; }
+            }
+        }
+    }
+#else
+    Q_UNUSED(eventType);
+    Q_UNUSED(message);
+    Q_UNUSED(result);
+#endif
+    return QMainWindow::nativeEvent(eventType, message, result);
+}
+
+void MainWindow::resizeEvent(QResizeEvent *event) {
+    QMainWindow::resizeEvent(event);
+    positionTopBar();
+}
+
 void MainWindow::mousePressEvent(QMouseEvent *event) {
     if (event->button() == Qt::LeftButton) {
+        if (isFullScreen() || isMaximized()) {
+            QMainWindow::mousePressEvent(event);
+            return;
+        }
+#ifndef Q_OS_WIN
+        const QPointF p = event->position();
+        const int b = 8;
+        Qt::Edges edges;
+        if (p.x() <= b) edges |= Qt::LeftEdge;
+        else if (p.x() >= width() - b) edges |= Qt::RightEdge;
+        if (p.y() <= b) edges |= Qt::TopEdge;
+        else if (p.y() >= height() - b) edges |= Qt::BottomEdge;
+        if (edges && windowHandle()) {
+            windowHandle()->startSystemResize(edges);
+            event->accept();
+            return;
+        }
+#endif
         const bool inGame = stackedWidget && stackedWidget->currentWidget() == gameWidget;
         if (!inGame || event->position().y() <= 48.0) {
             if (QWindow* wh = windowHandle()) {
@@ -642,11 +833,7 @@ void MainWindow::mousePressEvent(QMouseEvent *event) {
 
 void MainWindow::mouseDoubleClickEvent(QMouseEvent *event) {
     if (event->button() == Qt::LeftButton && event->position().y() <= 48.0) {
-#ifdef Q_OS_MACOS
-        isFullScreen() ? showNormal() : showFullScreen();
-#else
-        isMaximized() ? showNormal() : showMaximized();
-#endif
+        toggleFullScreen();
         event->accept();
         return;
     }
@@ -655,10 +842,15 @@ void MainWindow::mouseDoubleClickEvent(QMouseEvent *event) {
 
 void MainWindow::changeEvent(QEvent *event) {
     QMainWindow::changeEvent(event);
-    if (event->type() == QEvent::WindowStateChange && btnMaximize) {
-        const bool expanded = isMaximized() || isFullScreen();
-        btnMaximize->setText(expanded ? "❐" : "□");
-        btnMaximize->setToolTip(expanded ? "Восстановить" : "Развернуть");
+    if (event->type() == QEvent::WindowStateChange) {
+        const bool full = isFullScreen() || isMaximized();
+        if (btnMaximize) {
+            btnMaximize->setText(full ? "❐" : "□");
+            btnMaximize->setToolTip(full ? "Оконный режим (F11)" : "Во весь экран (F11)");
+        }
+        if (!isMinimized() && isFullScreen()) {
+            applyWin32WindowStyle(true);
+        }
         positionTopBar();
     }
 }
